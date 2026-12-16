@@ -18,7 +18,7 @@ export async function handleUssdRequest(
   const steps = rawText === '' ? [] : rawText.split('*');
 
   if (steps.length === 0) {
-    return 'CON UbuntuMind Health\n1. Self-care tips\n2. Request CHW callback\n3. SMS reminders\n4. CHW menu';
+    return 'CON Inhlalakahle\n1. Self-care tips\n2. Request CHW callback\n3. SMS reminders\n4. CHW menu';
   }
 
   const rootChoice = steps[0];

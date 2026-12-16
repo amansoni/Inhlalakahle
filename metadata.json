@@ -1,5 +1,5 @@
 {
-  "name": "UbuntuMind CHW",
+  "name": "Inhlalakahle",
   "description": "Offline-first, low-bandwidth community mental health screening, follow-up, referral, SMS, and USSD platform for CHWs.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

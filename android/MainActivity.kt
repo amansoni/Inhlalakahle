@@ -1,4 +1,4 @@
-package org.ubuntumind.chw
+package org.inhlalakahle.chw
 
 import android.Manifest
 import android.content.pm.PackageManager

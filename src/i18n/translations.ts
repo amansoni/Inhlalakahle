@@ -52,7 +52,7 @@ export interface UiStrings {
 
 export const UI_TEXT: Record<LangCode, UiStrings> = {
   en: {
-    appTitle: 'UbuntuMind CHW',
+    appTitle: 'Inhlalakahle',
     offline: 'OFFLINE',
     online: 'ONLINE',
     pendingUploads: 'Pending uploads',
@@ -95,7 +95,7 @@ export const UI_TEXT: Record<LangCode, UiStrings> = {
     noItems: 'None recorded.',
   },
   sw: {
-    appTitle: 'UbuntuMind CHW',
+    appTitle: 'Inhlalakahle',
     offline: 'NJE YA MTANDAO',
     online: 'MTANDAONI',
     pendingUploads: 'Rekodi zinasubiri',
@@ -138,7 +138,7 @@ export const UI_TEXT: Record<LangCode, UiStrings> = {
     noItems: 'Hakuna rekodi.',
   },
   yo: {
-    appTitle: 'UbuntuMind CHW',
+    appTitle: 'Inhlalakahle',
     offline: 'KO SI INTANETI',
     online: 'INTANETI WA',
     pendingUploads: 'N duro lati firanse',

@@ -14,8 +14,8 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         manifest: {
           id: '/',
-          name: 'UbuntuMind CHW',
-          short_name: 'UbuntuMind',
+          name: 'Inhlalakahle',
+          short_name: 'Inhlalakahle',
           description: 'Offline-first mental health platform for community health workers.',
           theme_color: '#111827',
           background_color: '#ffffff',

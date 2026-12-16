@@ -10,7 +10,7 @@
     "outbound_endpoint": "https://api.africastalking.com/version1/messaging",
     "username": "${AT_USERNAME}",
     "api_key": "${AT_API_KEY}",
-    "sender_id": "UBUNTUMH",
+    "sender_id": "INHLALA",
     "inbound_webhook": "https://<APP_URL>/api/sms/inbound",
     "dlr_callback": "https://<APP_URL>/api/sms/dlr"
   },

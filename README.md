@@ -1,4 +1,4 @@
-# UbuntuMind CHW — Offline-First Community Mental Health Platform
+# Inhlalakahle — Offline-First Community Mental Health Platform
 
 An offline-first, low-bandwidth mental health application for Community Health Workers (CHWs) and basic-phone users in Africa, modeled on Community Health Toolkit (CHT) offline-first and JSON SMS-form patterns.
 
