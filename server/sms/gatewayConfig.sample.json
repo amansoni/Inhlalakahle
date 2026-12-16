@@ -1,0 +1,31 @@
+{
+  "provider": "africas_talking_or_mno_smpp",
+  "environment": "production",
+  "supported_operators": [
+    { "country": "KE", "operator": "Safaricom / Airtel", "shortcode": "22384", "ussd": "*384*200#" },
+    { "country": "UG", "operator": "MTN / Airtel", "shortcode": "6384", "ussd": "*284*200#" },
+    { "country": "NG", "operator": "MTN / Airtel / Glo", "shortcode": "38420", "ussd": "*347*200#" }
+  ],
+  "http_gateway": {
+    "outbound_endpoint": "https://api.africastalking.com/version1/messaging",
+    "username": "${AT_USERNAME}",
+    "api_key": "${AT_API_KEY}",
+    "sender_id": "UBUNTUMH",
+    "inbound_webhook": "https://<APP_URL>/api/sms/inbound",
+    "dlr_callback": "https://<APP_URL>/api/sms/dlr"
+  },
+  "smpp_fallback": {
+    "host": "smpp.mno-aggregator.example.org",
+    "port": 2775,
+    "system_id": "${SMPP_USER}",
+    "password": "${SMPP_PASS}",
+    "system_type": "CHW_MH",
+    "data_coding": 0,
+    "max_chars_gsm7": 160
+  },
+  "offline_retry_policy": {
+    "max_retries": 12,
+    "backoff_seconds": [30, 120, 300, 900],
+    "priority_queue": ["RISK_ALERT", "CALLBACK_URGENT", "REMINDER"]
+  }
+}

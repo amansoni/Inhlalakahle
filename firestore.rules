@@ -1,0 +1,154 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 2 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(chwUid) {
+      return isSignedIn() && request.auth.token.email_verified == true && request.auth.uid == chwUid;
+    }
+
+    function isValidProfile(data, chwUid) {
+      return data.keys().hasAll(['chwId', 'supervisorPhone', 'ownerId', 'updatedAt'])
+        && data.keys().hasOnly(['chwId', 'supervisorPhone', 'ownerId', 'updatedAt'])
+        && data.chwId is string && data.chwId.size() >= 2 && data.chwId.size() <= 32 && data.chwId.matches('^[A-Za-z0-9_\\-]+$')
+        && data.supervisorPhone is string && data.supervisorPhone.size() >= 5 && data.supervisorPhone.size() <= 24 && data.supervisorPhone.matches('^\\+?[0-9]{5,20}$')
+        && data.ownerId == chwUid
+        && data.updatedAt == request.time;
+    }
+
+    function isValidScreening(data, screeningId, chwUid) {
+      return data.keys().hasAll(['id', 'c', 'a', 'i', 'ans', 's', 'sev', 'hr', 'sh', 'chw', 'ownerId', 'ts', 'createdAt'])
+        && data.keys().hasOnly(['id', 'c', 'a', 'i', 'ans', 's', 'sev', 'hr', 'sh', 'chw', 'ownerId', 'ts', 'createdAt'])
+        && data.id == screeningId
+        && data.c is string && data.c.size() >= 2 && data.c.size() <= 16 && data.c.matches('^[A-Za-z0-9_\\-]+$')
+        && data.a in ['15-17', '18-29', '30-49', '50+']
+        && data.i in ['PHQ9', 'GAD7']
+        && data.ans is list && data.ans.size() >= 7 && data.ans.size() <= 9
+        && data.ans[0] is int && data.ans[0] >= 0 && data.ans[0] <= 3
+        && data.s is int && data.s >= 0 && data.s <= 27
+        && data.sev in ['MINIMAL', 'MILD', 'MODERATE', 'MOD_SEVERE', 'SEVERE']
+        && data.hr is int && (data.hr == 0 || data.hr == 1)
+        && data.sh is int && (data.sh == 0 || data.sh == 1)
+        && data.chw is string && data.chw.size() >= 2 && data.chw.size() <= 32
+        && data.ownerId == chwUid
+        && data.ts is string && data.ts.size() >= 10 && data.ts.size() <= 40
+        && data.createdAt == request.time;
+    }
+
+    function isValidTask(data, taskId, chwUid) {
+      return data.keys().hasAll(['id', 'clientCode', 'type', 'dueDate', 'status', 'note', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'clientCode', 'type', 'dueDate', 'status', 'note', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.id == taskId
+        && data.clientCode is string && data.clientCode.size() >= 2 && data.clientCode.size() <= 16 && data.clientCode.matches('^[A-Za-z0-9_\\-]+$')
+        && data.type in ['RISK_ALERT', 'FOLLOW_UP']
+        && data.dueDate is string && data.dueDate.size() >= 8 && data.dueDate.size() <= 16
+        && data.status in ['PENDING', 'DONE']
+        && data.note is string && data.note.size() <= 160
+        && data.ownerId == chwUid
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidReferral(data, referralId, chwUid) {
+      return data.keys().hasAll(['id', 'clientCode', 'facility', 'urgency', 'reason', 'status', 'chwId', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'clientCode', 'facility', 'urgency', 'reason', 'status', 'chwId', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.id == referralId
+        && data.clientCode is string && data.clientCode.size() >= 2 && data.clientCode.size() <= 16 && data.clientCode.matches('^[A-Za-z0-9_\\-]+$')
+        && data.facility is string && data.facility.size() >= 2 && data.facility.size() <= 80
+        && data.urgency in ['ROUTINE', 'PRIORITY', 'EMERGENCY']
+        && data.reason in ['SUICIDAL_RISK', 'SEVERE_DISTRESS', 'MODERATE_DISTRESS']
+        && data.status in ['PENDING', 'ATTENDED', 'MISSED', 'COMPLETED']
+        && data.chwId is string && data.chwId.size() >= 2 && data.chwId.size() <= 32
+        && data.ownerId == chwUid
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSmsAlert(data, smsId, chwUid) {
+      return data.keys().hasAll(['id', 'to', 'body', 'status', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'to', 'body', 'status', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.id == smsId
+        && data.to is string && data.to.size() >= 5 && data.to.size() <= 24
+        && data.body is string && data.body.size() >= 5 && data.body.size() <= 160
+        && data.status in ['QUEUED', 'SENT']
+        && data.ownerId == chwUid
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    match /chw/{chwUid} {
+      allow get: if isVerifiedOwner(chwUid);
+      allow create, update: if isVerifiedOwner(chwUid) && isValidProfile(incoming(), chwUid);
+
+      match /screenings/{screeningId} {
+        allow get: if isVerifiedOwner(chwUid) && isValidId(screeningId);
+        allow list: if isVerifiedOwner(chwUid) && resource.data.ownerId == chwUid;
+        allow create: if isVerifiedOwner(chwUid) && isValidId(screeningId) && isValidScreening(incoming(), screeningId, chwUid);
+      }
+
+      match /tasks/{taskId} {
+        allow get: if isVerifiedOwner(chwUid) && isValidId(taskId);
+        allow list: if isVerifiedOwner(chwUid) && resource.data.ownerId == chwUid;
+        allow create: if isVerifiedOwner(chwUid) && isValidId(taskId)
+          && isValidTask(incoming(), taskId, chwUid)
+          && incoming().createdAt == request.time;
+        allow update: if isVerifiedOwner(chwUid) && isValidId(taskId)
+          && isValidTask(incoming(), taskId, chwUid)
+          && existing().status != 'DONE'
+          && incoming().createdAt == existing().createdAt
+          && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      }
+
+      match /referrals/{referralId} {
+        allow get: if isVerifiedOwner(chwUid) && isValidId(referralId);
+        allow list: if isVerifiedOwner(chwUid) && resource.data.ownerId == chwUid;
+        allow create: if isVerifiedOwner(chwUid) && isValidId(referralId)
+          && isValidReferral(incoming(), referralId, chwUid)
+          && incoming().createdAt == request.time;
+        allow update: if isVerifiedOwner(chwUid) && isValidId(referralId)
+          && isValidReferral(incoming(), referralId, chwUid)
+          && existing().status != 'COMPLETED'
+          && incoming().createdAt == existing().createdAt
+          && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      }
+
+      match /sms_alerts/{smsId} {
+        allow get: if isVerifiedOwner(chwUid) && isValidId(smsId);
+        allow list: if isVerifiedOwner(chwUid) && resource.data.ownerId == chwUid;
+        allow create: if isVerifiedOwner(chwUid) && isValidId(smsId)
+          && isValidSmsAlert(incoming(), smsId, chwUid)
+          && incoming().createdAt == request.time;
+        allow update: if isVerifiedOwner(chwUid) && isValidId(smsId)
+          && isValidSmsAlert(incoming(), smsId, chwUid)
+          && existing().status != 'SENT'
+          && incoming().createdAt == existing().createdAt
+          && incoming().ownerId == existing().ownerId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      }
+    }
+  }
+}

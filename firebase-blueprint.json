@@ -1,0 +1,264 @@
+{
+  "entities": {
+    "ChwProfile": {
+      "title": "ChwProfile",
+      "description": "Minimal catchment configuration for a community health worker.",
+      "type": "object",
+      "properties": {
+        "chwId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "supervisorPhone": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 24,
+          "pattern": "^\\+?[0-9]{5,20}$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["chwId", "supervisorPhone", "ownerId", "updatedAt"]
+    },
+    "ScreeningRecord": {
+      "title": "ScreeningRecord",
+      "description": "Data-minimized PHQ-9 or GAD-7 community mental health screening.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "c": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 16,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "a": {
+          "type": "string",
+          "enum": ["15-17", "18-29", "30-49", "50+"]
+        },
+        "i": {
+          "type": "string",
+          "enum": ["PHQ9", "GAD7"]
+        },
+        "ans": {
+          "type": "array",
+          "description": "Item scores 0-3 (max 9 items)."
+        },
+        "s": {
+          "type": "number"
+        },
+        "sev": {
+          "type": "string",
+          "enum": ["MINIMAL", "MILD", "MODERATE", "MOD_SEVERE", "SEVERE"]
+        },
+        "hr": {
+          "type": "number"
+        },
+        "sh": {
+          "type": "number"
+        },
+        "chw": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "ts": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "c", "a", "i", "ans", "s", "sev", "hr", "sh", "chw", "ownerId", "ts", "createdAt"]
+    },
+    "FollowUpTask": {
+      "title": "FollowUpTask",
+      "description": "Follow-up visit or urgent risk alert task for a CHW.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "clientCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 16,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["RISK_ALERT", "FOLLOW_UP"]
+        },
+        "dueDate": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "DONE"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "clientCode", "type", "dueDate", "status", "note", "ownerId", "createdAt", "updatedAt"]
+    },
+    "ReferralRecord": {
+      "title": "ReferralRecord",
+      "description": "Clinic or specialist referral record tracked offline.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "clientCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 16,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "facility": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "urgency": {
+          "type": "string",
+          "enum": ["ROUTINE", "PRIORITY", "EMERGENCY"]
+        },
+        "reason": {
+          "type": "string",
+          "enum": ["SUICIDAL_RISK", "SEVERE_DISTRESS", "MODERATE_DISTRESS"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "ATTENDED", "MISSED", "COMPLETED"]
+        },
+        "chwId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "clientCode", "facility", "urgency", "reason", "status", "chwId", "ownerId", "createdAt", "updatedAt"]
+    },
+    "SmsAlertRecord": {
+      "title": "SmsAlertRecord",
+      "description": "High-risk supervisor SMS alert queued offline and dispatched when signal returns.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_\\-]+$"
+        },
+        "to": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 24
+        },
+        "body": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 160
+        },
+        "status": {
+          "type": "string",
+          "enum": ["QUEUED", "SENT"]
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "to", "body", "status", "ownerId", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/chw/{chwUid}": {
+      "schema": { "$ref": "#/entities/ChwProfile" },
+      "description": "CHW catchment profile owned by authenticated user."
+    },
+    "/chw/{chwUid}/screenings/{screeningId}": {
+      "schema": { "$ref": "#/entities/ScreeningRecord" },
+      "description": "Minimal mental health screening records for a CHW."
+    },
+    "/chw/{chwUid}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/FollowUpTask" },
+      "description": "Follow-up visits and risk alert tasks for a CHW."
+    },
+    "/chw/{chwUid}/referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/ReferralRecord" },
+      "description": "Clinic and specialist referrals recorded by a CHW."
+    },
+    "/chw/{chwUid}/sms_alerts/{smsId}": {
+      "schema": { "$ref": "#/entities/SmsAlertRecord" },
+      "description": "Queued and sent high-risk supervisor SMS alerts."
+    }
+  }
+}

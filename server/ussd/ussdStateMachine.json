@@ -1,0 +1,74 @@
+{
+  "shortcode": "*384*200#",
+  "initial_state": "ROOT_MENU",
+  "max_chars_per_screen": 160,
+  "states": {
+    "ROOT_MENU": {
+      "type": "CON",
+      "prompt": "UbuntuMind Health\n1. Self-care tips\n2. Request CHW callback\n3. SMS reminders\n4. CHW menu",
+      "transitions": {
+        "1": "SELF_CARE_MENU",
+        "2": "CALLBACK_URGENCY",
+        "3": "REMINDER_LANG",
+        "4": "CHW_MENU"
+      }
+    },
+    "SELF_CARE_MENU": {
+      "type": "CON",
+      "prompt": "Self-Care Topics:\n1. Slow breathing\n2. Better sleep\n3. Stress & worry\n4. Talk to someone",
+      "transitions": {
+        "1": "TIP_BREATHING",
+        "2": "TIP_SLEEP",
+        "3": "TIP_STRESS",
+        "4": "TIP_SUPPORT"
+      }
+    },
+    "TIP_BREATHING": { "type": "END", "message": "Breathe in slowly 4 sec, hold 2 sec, breathe out 6 sec. Repeat 5 times. You are not alone." },
+    "TIP_SLEEP": { "type": "END", "message": "Sleep at the same time nightly. Avoid tea/coffee late. Rest eyes in a dark quiet space." },
+    "TIP_STRESS": { "type": "END", "message": "Break big worries into 1 small step today. Share your burden with a trusted person or CHW." },
+    "TIP_SUPPORT": { "type": "END", "message": "Dial *384*200# option 2 for a CHW call, or visit your nearest health center today." },
+    "CALLBACK_URGENCY": {
+      "type": "CON",
+      "prompt": "Callback needed?\n1. Routine (within 48h)\n2. Urgent crisis (today)",
+      "transitions": {
+        "1": "CALLBACK_LOG_ROUTINE",
+        "2": "CALLBACK_LOG_URGENT"
+      }
+    },
+    "CALLBACK_LOG_ROUTINE": { "type": "END", "action": "QUEUE_CALLBACK_ROUTINE", "message": "Request saved. A CHW will call you within 48 hours." },
+    "CALLBACK_LOG_URGENT": { "type": "END", "action": "ALERT_SUPERVISOR_AND_CHW", "message": "Urgent alert sent. If in immediate danger, go to the nearest clinic or call a trusted elder now." },
+    "REMINDER_LANG": {
+      "type": "CON",
+      "prompt": "Weekly SMS Tips & Reminders:\n1. English\n2. Kiswahili\n3. Yoruba\n0. Opt out",
+      "transitions": {
+        "1": "OPTIN_EN",
+        "2": "OPTIN_SW",
+        "3": "OPTIN_YO",
+        "0": "OPTOUT"
+      }
+    },
+    "OPTIN_EN": { "type": "END", "action": "SAVE_OPTIN_EN", "message": "Subscribed to weekly English self-care SMS." },
+    "OPTIN_SW": { "type": "END", "action": "SAVE_OPTIN_SW", "message": "Umejiunga na ujumbe wa Kiswahili kila wiki." },
+    "OPTIN_YO": { "type": "END", "action": "SAVE_OPTIN_YO", "message": "O ti forukosile fun SMS itoju Yoruba." },
+    "OPTOUT": { "type": "END", "action": "SAVE_OPTOUT", "message": "You have opted out of SMS reminders." },
+    "CHW_MENU": {
+      "type": "CON",
+      "prompt": "CHW Basic Menu:\n1. Submit PHQ-9 (9 digits)\n2. Log Follow-up\n3. Update Referral",
+      "transitions": {
+        "1": "CHW_SCR_CLIENT",
+        "2": "CHW_FU_CLIENT",
+        "3": "CHW_REF_CLIENT"
+      }
+    },
+    "CHW_SCR_CLIENT": { "type": "CON", "prompt": "Enter Client Code (e.g. C104):", "next": "CHW_SCR_DIGITS" },
+    "CHW_SCR_DIGITS": { "type": "CON", "prompt": "Enter 9 PHQ-9 digits (0-3):", "next": "CHW_SCR_SUBMIT" },
+    "CHW_SCR_SUBMIT": { "type": "END", "action": "PARSE_SCR_SMS" },
+    "CHW_FU_CLIENT": { "type": "CON", "prompt": "Enter Client Code:", "next": "CHW_FU_OUTCOME" },
+    "CHW_FU_OUTCOME": { "type": "CON", "prompt": "Outcome: 1.OK 2.WORSE 3.MISSED", "next": "CHW_FU_SUBMIT" },
+    "CHW_FU_SUBMIT": { "type": "END", "action": "PARSE_FU_SMS" },
+    "CHW_REF_CLIENT": { "type": "CON", "prompt": "Enter Client Code:", "next": "CHW_REF_FACILITY" },
+    "CHW_REF_FACILITY": { "type": "CON", "prompt": "Facility Code (e.g. HC01):", "next": "CHW_REF_STATUS" },
+    "CHW_REF_STATUS": { "type": "CON", "prompt": "Status: 1.NEW 2.ATT 3.MIS 4.CMP", "next": "CHW_REF_SUBMIT" },
+    "CHW_REF_SUBMIT": { "type": "END", "action": "PARSE_REF_SMS" }
+  }
+}
