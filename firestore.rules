@@ -18,23 +18,73 @@ service cloud.firestore {
     }
 
     function isSignedIn() {
-      return request.auth != null;
+      return request.auth != null && request.auth.token.email_verified == true;
     }
 
-    function isVerifiedOwner(chwUid) {
-      return isSignedIn() && request.auth.token.email_verified == true && request.auth.uid == chwUid;
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
     }
 
-    function isValidProfile(data, chwUid) {
-      return data.keys().hasAll(['chwId', 'supervisorPhone', 'ownerId', 'updatedAt'])
-        && data.keys().hasOnly(['chwId', 'supervisorPhone', 'ownerId', 'updatedAt'])
-        && data.chwId is string && data.chwId.size() >= 2 && data.chwId.size() <= 32 && data.chwId.matches('^[A-Za-z0-9_\\-]+$')
-        && data.supervisorPhone is string && data.supervisorPhone.size() >= 5 && data.supervisorPhone.size() <= 24 && data.supervisorPhone.matches('^\\+?[0-9]{5,20}$')
-        && data.ownerId == chwUid
+    function hasUserDoc() {
+      return isSignedIn() && exists(userDocPath());
+    }
+
+    function userDoc() {
+      return get(userDocPath()).data;
+    }
+
+    function isActiveUser() {
+      return hasUserDoc() && userDoc().active == true;
+    }
+
+    function isProgramManager() {
+      return (isSignedIn() && request.auth.token.email == 'amansoni.za@gmail.com')
+        || (isActiveUser() && userDoc().role == 'program_manager');
+    }
+
+    function isSupervisor() {
+      return isActiveUser() && userDoc().role == 'supervisor';
+    }
+
+    function isSpecialist() {
+      return isActiveUser() && userDoc().role == 'specialist';
+    }
+
+    function isChw() {
+      return isActiveUser() && userDoc().role == 'chw';
+    }
+
+    function isSupervisedChw(code) {
+      return isSupervisor() && code in userDoc().supervisedChws;
+    }
+
+    function isValidUserAccount(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'supervisedChws', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'chwCode', 'supervisedChws', 'active', 'updatedAt'])
+        && data.uid == uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.role in ['chw', 'supervisor', 'specialist', 'program_manager']
+        && (!('chwCode' in data) || (data.chwCode is string && data.chwCode.size() <= 32))
+        && data.supervisedChws is list && data.supervisedChws.size() <= 25
+        && (data.supervisedChws.size() == 0 || data.supervisedChws[0] is string)
+        && data.active is bool
         && data.updatedAt == request.time;
     }
 
-    function isValidScreening(data, screeningId, chwUid) {
+    function isValidHousehold(data, householdId) {
+      return data.keys().hasAll(['id', 'householdCode', 'chwCode', 'clientCodes', 'ownerId', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'householdCode', 'chwCode', 'clientCodes', 'ownerId', 'updatedAt'])
+        && data.id == householdId
+        && data.householdCode is string && data.householdCode.size() >= 2 && data.householdCode.size() <= 24 && data.householdCode.matches('^[A-Za-z0-9_\\-]+$')
+        && data.chwCode is string && data.chwCode.size() >= 2 && data.chwCode.size() <= 32
+        && data.clientCodes is list && data.clientCodes.size() <= 15
+        && (data.clientCodes.size() == 0 || data.clientCodes[0] is string)
+        && data.ownerId is string && data.ownerId.size() <= 128
+        && data.updatedAt == request.time;
+    }
+
+    function isValidScreening(data, screeningId) {
       return data.keys().hasAll(['id', 'c', 'a', 'i', 'ans', 's', 'sev', 'hr', 'sh', 'chw', 'ownerId', 'ts', 'createdAt'])
         && data.keys().hasOnly(['id', 'c', 'a', 'i', 'ans', 's', 'sev', 'hr', 'sh', 'chw', 'ownerId', 'ts', 'createdAt'])
         && data.id == screeningId
@@ -48,107 +98,177 @@ service cloud.firestore {
         && data.hr is int && (data.hr == 0 || data.hr == 1)
         && data.sh is int && (data.sh == 0 || data.sh == 1)
         && data.chw is string && data.chw.size() >= 2 && data.chw.size() <= 32
-        && data.ownerId == chwUid
+        && data.ownerId is string && data.ownerId.size() <= 128
         && data.ts is string && data.ts.size() >= 10 && data.ts.size() <= 40
         && data.createdAt == request.time;
     }
 
-    function isValidTask(data, taskId, chwUid) {
-      return data.keys().hasAll(['id', 'clientCode', 'type', 'dueDate', 'status', 'note', 'ownerId', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'clientCode', 'type', 'dueDate', 'status', 'note', 'ownerId', 'createdAt', 'updatedAt'])
+    function isValidTask(data, taskId) {
+      return data.keys().hasAll(['id', 'clientCode', 'chwCode', 'type', 'escalationStage', 'dueDate', 'status', 'note', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'clientCode', 'chwCode', 'type', 'escalationStage', 'dueDate', 'status', 'note', 'supervisorNote', 'specialistGuidance', 'ownerId', 'createdAt', 'updatedAt'])
         && data.id == taskId
         && data.clientCode is string && data.clientCode.size() >= 2 && data.clientCode.size() <= 16 && data.clientCode.matches('^[A-Za-z0-9_\\-]+$')
-        && data.type in ['RISK_ALERT', 'FOLLOW_UP']
+        && data.chwCode is string && data.chwCode.size() >= 2 && data.chwCode.size() <= 32
+        && data.type in ['RISK_ALERT', 'FOLLOW_UP', 'USSD_CALLBACK', 'REFERRAL_REVIEW']
+        && data.escalationStage in ['NONE', 'PENDING_SUPERVISOR', 'ESCALATED_SPECIALIST', 'RESOLVED']
         && data.dueDate is string && data.dueDate.size() >= 8 && data.dueDate.size() <= 16
         && data.status in ['PENDING', 'DONE']
         && data.note is string && data.note.size() <= 160
-        && data.ownerId == chwUid
+        && (!('supervisorNote' in data) || (data.supervisorNote is string && data.supervisorNote.size() <= 200))
+        && (!('specialistGuidance' in data) || (data.specialistGuidance is string && data.specialistGuidance.size() <= 300))
+        && data.ownerId is string && data.ownerId.size() <= 128
         && data.createdAt is timestamp
         && data.updatedAt == request.time;
     }
 
-    function isValidReferral(data, referralId, chwUid) {
-      return data.keys().hasAll(['id', 'clientCode', 'facility', 'urgency', 'reason', 'status', 'chwId', 'ownerId', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'clientCode', 'facility', 'urgency', 'reason', 'status', 'chwId', 'ownerId', 'createdAt', 'updatedAt'])
+    function isValidReferral(data, referralId) {
+      return data.keys().hasAll(['id', 'clientCode', 'chwId', 'facility', 'urgency', 'reason', 'status', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'clientCode', 'chwId', 'facility', 'urgency', 'reason', 'status', 'supervisorNote', 'specialistOutcome', 'specialistGuidance', 'ownerId', 'createdAt', 'updatedAt'])
         && data.id == referralId
         && data.clientCode is string && data.clientCode.size() >= 2 && data.clientCode.size() <= 16 && data.clientCode.matches('^[A-Za-z0-9_\\-]+$')
+        && data.chwId is string && data.chwId.size() >= 2 && data.chwId.size() <= 32
         && data.facility is string && data.facility.size() >= 2 && data.facility.size() <= 80
         && data.urgency in ['ROUTINE', 'PRIORITY', 'EMERGENCY']
         && data.reason in ['SUICIDAL_RISK', 'SEVERE_DISTRESS', 'MODERATE_DISTRESS']
-        && data.status in ['PENDING', 'ATTENDED', 'MISSED', 'COMPLETED']
-        && data.chwId is string && data.chwId.size() >= 2 && data.chwId.size() <= 32
-        && data.ownerId == chwUid
+        && data.status in ['PENDING_SUPERVISOR', 'CONFIRMED_FOR_SPECIALIST', 'CLOSED_LOOP', 'MISSED']
+        && (!('supervisorNote' in data) || (data.supervisorNote is string && data.supervisorNote.size() <= 200))
+        && (!('specialistOutcome' in data) || (data.specialistOutcome is string && data.specialistOutcome.size() <= 200))
+        && (!('specialistGuidance' in data) || (data.specialistGuidance is string && data.specialistGuidance.size() <= 300))
+        && data.ownerId is string && data.ownerId.size() <= 128
         && data.createdAt is timestamp
         && data.updatedAt == request.time;
     }
 
-    function isValidSmsAlert(data, smsId, chwUid) {
-      return data.keys().hasAll(['id', 'to', 'body', 'status', 'ownerId', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'to', 'body', 'status', 'ownerId', 'createdAt', 'updatedAt'])
-        && data.id == smsId
-        && data.to is string && data.to.size() >= 5 && data.to.size() <= 24
-        && data.body is string && data.body.size() >= 5 && data.body.size() <= 160
-        && data.status in ['QUEUED', 'SENT']
-        && data.ownerId == chwUid
-        && data.createdAt is timestamp
+    function isValidSupervisionReport(data, reportId) {
+      return data.keys().hasAll(['id', 'chwCode', 'supervisorUid', 'period', 'screeningCompletionPct', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['id', 'chwCode', 'supervisorUid', 'period', 'screeningCompletionPct', 'summary', 'createdAt'])
+        && data.id == reportId
+        && data.chwCode is string && data.chwCode.size() >= 2 && data.chwCode.size() <= 32
+        && data.supervisorUid == request.auth.uid
+        && data.period is string && data.period.size() >= 2 && data.period.size() <= 24
+        && data.screeningCompletionPct is number && data.screeningCompletionPct >= 0 && data.screeningCompletionPct <= 100
+        && data.summary is string && data.summary.size() <= 300
+        && data.createdAt == request.time;
+    }
+
+    function isValidProgramSettings(data, settingId) {
+      return data.keys().hasAll(['id', 'districtName', 'supervisorSms', 'phq9EscalationThreshold', 'gad7EscalationThreshold', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'districtName', 'supervisorSms', 'phq9EscalationThreshold', 'gad7EscalationThreshold', 'updatedBy', 'updatedAt'])
+        && data.id == settingId
+        && data.districtName is string && data.districtName.size() >= 2 && data.districtName.size() <= 80
+        && data.supervisorSms is string && data.supervisorSms.size() >= 5 && data.supervisorSms.size() <= 24
+        && data.phq9EscalationThreshold is number && data.phq9EscalationThreshold >= 5 && data.phq9EscalationThreshold <= 27
+        && data.gad7EscalationThreshold is number && data.gad7EscalationThreshold >= 5 && data.gad7EscalationThreshold <= 21
+        && data.updatedBy == request.auth.uid
         && data.updatedAt == request.time;
     }
 
     match /test/connection {
-      allow get: if isSignedIn();
+      allow get: if request.auth != null;
     }
 
-    match /chw/{chwUid} {
-      allow get: if isVerifiedOwner(chwUid);
-      allow create, update: if isVerifiedOwner(chwUid) && isValidProfile(incoming(), chwUid);
+    match /users/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isProgramManager());
+      allow list: if isProgramManager();
+      allow create, update: if isProgramManager() && isValidId(uid) && isValidUserAccount(incoming(), uid);
+    }
 
-      match /screenings/{screeningId} {
-        allow get: if isVerifiedOwner(chwUid) && isValidId(screeningId);
-        allow list: if isVerifiedOwner(chwUid) && resource.data.ownerId == chwUid;
-        allow create: if isVerifiedOwner(chwUid) && isValidId(screeningId) && isValidScreening(incoming(), screeningId, chwUid);
-      }
+    match /households/{householdId} {
+      allow get: if isActiveUser() && isValidId(householdId)
+        && ((isChw() && existing().chwCode == userDoc().chwCode) || isSupervisedChw(existing().chwCode));
+      allow list: if isActiveUser()
+        && ((isChw() && resource.data.chwCode == userDoc().chwCode)
+          || (isSupervisor() && resource.data.chwCode in userDoc().supervisedChws));
+      allow create, update: if isChw() && isValidId(householdId)
+        && isValidHousehold(incoming(), householdId)
+        && incoming().chwCode == userDoc().chwCode
+        && incoming().ownerId == request.auth.uid;
+    }
 
-      match /tasks/{taskId} {
-        allow get: if isVerifiedOwner(chwUid) && isValidId(taskId);
-        allow list: if isVerifiedOwner(chwUid) && resource.data.ownerId == chwUid;
-        allow create: if isVerifiedOwner(chwUid) && isValidId(taskId)
-          && isValidTask(incoming(), taskId, chwUid)
-          && incoming().createdAt == request.time;
-        allow update: if isVerifiedOwner(chwUid) && isValidId(taskId)
-          && isValidTask(incoming(), taskId, chwUid)
-          && existing().status != 'DONE'
-          && incoming().createdAt == existing().createdAt
-          && incoming().ownerId == existing().ownerId
-          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
-      }
+    match /screenings/{screeningId} {
+      allow get: if isActiveUser() && isValidId(screeningId)
+        && ((isChw() && existing().chw == userDoc().chwCode) || isSupervisedChw(existing().chw));
+      allow list: if isActiveUser()
+        && ((isChw() && resource.data.chw == userDoc().chwCode)
+          || (isSupervisor() && resource.data.chw in userDoc().supervisedChws));
+      allow create: if isChw() && isValidId(screeningId)
+        && isValidScreening(incoming(), screeningId)
+        && incoming().chw == userDoc().chwCode
+        && incoming().ownerId == request.auth.uid;
+    }
 
-      match /referrals/{referralId} {
-        allow get: if isVerifiedOwner(chwUid) && isValidId(referralId);
-        allow list: if isVerifiedOwner(chwUid) && resource.data.ownerId == chwUid;
-        allow create: if isVerifiedOwner(chwUid) && isValidId(referralId)
-          && isValidReferral(incoming(), referralId, chwUid)
-          && incoming().createdAt == request.time;
-        allow update: if isVerifiedOwner(chwUid) && isValidId(referralId)
-          && isValidReferral(incoming(), referralId, chwUid)
-          && existing().status != 'COMPLETED'
-          && incoming().createdAt == existing().createdAt
-          && incoming().ownerId == existing().ownerId
-          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
-      }
+    match /tasks/{taskId} {
+      allow get: if isActiveUser() && isValidId(taskId)
+        && ((isChw() && existing().chwCode == userDoc().chwCode)
+          || isSupervisedChw(existing().chwCode)
+          || (isSpecialist() && (existing().escalationStage == 'ESCALATED_SPECIALIST' || existing().type == 'REFERRAL_REVIEW')));
+      allow list: if isActiveUser()
+        && ((isChw() && resource.data.chwCode == userDoc().chwCode)
+          || (isSupervisor() && resource.data.chwCode in userDoc().supervisedChws)
+          || (isSpecialist() && (resource.data.escalationStage == 'ESCALATED_SPECIALIST' || resource.data.type == 'REFERRAL_REVIEW')));
+      allow create: if isChw() && isValidId(taskId)
+        && isValidTask(incoming(), taskId)
+        && incoming().chwCode == userDoc().chwCode
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isActiveUser() && isValidId(taskId)
+        && isValidTask(incoming(), taskId)
+        && existing().status != 'DONE'
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerId == existing().ownerId
+        && (
+          (isChw() && existing().chwCode == userDoc().chwCode
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || (isSupervisedChw(existing().chwCode)
+            && incoming().chwCode in userDoc().supervisedChws
+            && incoming().diff(existing()).affectedKeys().hasOnly(['chwCode', 'escalationStage', 'supervisorNote', 'status', 'updatedAt']))
+          || (isSpecialist()
+            && (existing().escalationStage == 'ESCALATED_SPECIALIST' || existing().type == 'REFERRAL_REVIEW')
+            && incoming().diff(existing()).affectedKeys().hasOnly(['specialistGuidance', 'escalationStage', 'status', 'updatedAt']))
+        );
+    }
 
-      match /sms_alerts/{smsId} {
-        allow get: if isVerifiedOwner(chwUid) && isValidId(smsId);
-        allow list: if isVerifiedOwner(chwUid) && resource.data.ownerId == chwUid;
-        allow create: if isVerifiedOwner(chwUid) && isValidId(smsId)
-          && isValidSmsAlert(incoming(), smsId, chwUid)
-          && incoming().createdAt == request.time;
-        allow update: if isVerifiedOwner(chwUid) && isValidId(smsId)
-          && isValidSmsAlert(incoming(), smsId, chwUid)
-          && existing().status != 'SENT'
-          && incoming().createdAt == existing().createdAt
-          && incoming().ownerId == existing().ownerId
-          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
-      }
+    match /referrals/{referralId} {
+      allow get: if isActiveUser() && isValidId(referralId)
+        && ((isChw() && existing().chwId == userDoc().chwCode)
+          || isSupervisedChw(existing().chwId)
+          || (isSpecialist() && existing().status in ['CONFIRMED_FOR_SPECIALIST', 'CLOSED_LOOP', 'MISSED']));
+      allow list: if isActiveUser()
+        && ((isChw() && resource.data.chwId == userDoc().chwCode)
+          || (isSupervisor() && resource.data.chwId in userDoc().supervisedChws)
+          || (isSpecialist() && resource.data.status in ['CONFIRMED_FOR_SPECIALIST', 'CLOSED_LOOP', 'MISSED']));
+      allow create: if isChw() && isValidId(referralId)
+        && isValidReferral(incoming(), referralId)
+        && incoming().chwId == userDoc().chwCode
+        && incoming().status == 'PENDING_SUPERVISOR'
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isActiveUser() && isValidId(referralId)
+        && isValidReferral(incoming(), referralId)
+        && existing().status != 'CLOSED_LOOP'
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerId == existing().ownerId
+        && (
+          (isSupervisedChw(existing().chwId)
+            && existing().status == 'PENDING_SUPERVISOR'
+            && incoming().status in ['CONFIRMED_FOR_SPECIALIST', 'MISSED']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'supervisorNote', 'updatedAt']))
+          || (isSpecialist()
+            && existing().status == 'CONFIRMED_FOR_SPECIALIST'
+            && incoming().status in ['CLOSED_LOOP', 'MISSED']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'specialistOutcome', 'specialistGuidance', 'updatedAt']))
+        );
+    }
+
+    match /supervision_reports/{reportId} {
+      allow get: if (isSupervisor() && existing().supervisorUid == request.auth.uid) || isProgramManager();
+      allow list: if (isSupervisor() && resource.data.supervisorUid == request.auth.uid) || isProgramManager();
+      allow create: if isSupervisor() && isValidId(reportId) && isValidSupervisionReport(incoming(), reportId);
+    }
+
+    match /program_settings/{settingId} {
+      allow get, list: if isProgramManager();
+      allow create, update: if isProgramManager() && isValidId(settingId) && isValidProgramSettings(incoming(), settingId);
     }
   }
 }

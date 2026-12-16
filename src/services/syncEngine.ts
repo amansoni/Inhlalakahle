@@ -3,12 +3,20 @@ import {
   computeLocalSupervisorAnalytics,
   loadCachedSupervisorAnalytics,
   loadLocalState,
+  mergeRemoteWorkspaceState,
   saveCachedSupervisorAnalytics,
   saveLocalState,
   type SupervisorAnalyticsSnapshot,
 } from './offlineStore.ts';
 
 const BATCH_LIMIT = 25;
+
+function getRoleHeaders(): Record<string, string> {
+  const state = loadLocalState();
+  return {
+    'x-user-uid': state.activeSession.uid,
+  };
+}
 
 async function buildCompressedBody(
   payloadObj: Record<string, unknown>
@@ -20,6 +28,7 @@ async function buildCompressedBody(
     return {
       body: compressedBuf,
       headers: {
+        ...getRoleHeaders(),
         'Content-Type': 'application/json',
         'Content-Encoding': 'gzip',
       },
@@ -27,7 +36,10 @@ async function buildCompressedBody(
   }
   return {
     body: jsonStr,
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      ...getRoleHeaders(),
+      'Content-Type': 'application/json',
+    },
   };
 }
 
@@ -42,7 +54,7 @@ export async function runBatchedSync(): Promise<{
   }
 
   const state = loadLocalState();
-  if (!state.syncQueue.length && !state.smsQueue.some((s) => s.status === 'QUEUED')) {
+  if (state.activeSession.role === 'program_manager') {
     return { ok: true, uploaded: 0, firestoreSynced: false };
   }
 
@@ -55,11 +67,11 @@ export async function runBatchedSync(): Promise<{
       const fsRes = await writeBatchToFirestore(batchItems);
       firestoreSynced = fsRes.syncedToFirestore;
     } catch {
-      // Keep sync flowing through Node sync gateway even if user is not signed into Google Auth yet
+      // Continue syncing via gateway even when local-only offline session is active
     }
 
     const { body, headers } = await buildCompressedBody({
-      chwId: state.chwId,
+      chwId: state.activeSession.chwCode || state.activeSession.uid,
       records: batchItems,
     });
 
@@ -78,10 +90,13 @@ export async function runBatchedSync(): Promise<{
   }
 
   const queuedAlerts = state.smsQueue.filter((s) => s.status === 'QUEUED');
-  if (queuedAlerts.length) {
+  if (queuedAlerts.length && (state.activeSession.role === 'chw' || state.activeSession.role === 'supervisor')) {
     const res = await fetch('/api/sms/dispatch-alerts', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        ...getRoleHeaders(),
+        'Content-Type': 'application/json',
+      },
       body: JSON.stringify({ alerts: queuedAlerts }),
     });
     if (res.ok) {
@@ -95,14 +110,38 @@ export async function runBatchedSync(): Promise<{
 
   state.lastSyncAt = new Date().toISOString();
   saveLocalState(state);
+
+  // Pull role-scoped operational state from server (e.g., USSD callbacks routed to CHW, escalated alerts for Specialist)
+  await pullRoleScopedState();
+
   return { ok: true, uploaded, firestoreSynced };
+}
+
+export async function pullRoleScopedState(): Promise<void> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  try {
+    const res = await fetch('/api/workspace/state', {
+      headers: getRoleHeaders(),
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    mergeRemoteWorkspaceState(data);
+  } catch {
+    // Ignore transient offline error
+  }
 }
 
 export async function fetchSupervisorAnalytics(): Promise<SupervisorAnalyticsSnapshot> {
   const localState = loadLocalState();
-  if (typeof navigator !== 'undefined' && navigator.onLine) {
+  if (
+    typeof navigator !== 'undefined' &&
+    navigator.onLine &&
+    (localState.activeSession.role === 'supervisor' || localState.activeSession.role === 'program_manager')
+  ) {
     try {
-      const res = await fetch('/api/supervisor/analytics');
+      const res = await fetch('/api/supervisor/analytics', {
+        headers: getRoleHeaders(),
+      });
       if (res.ok) {
         const data = (await res.json()) as Omit<SupervisorAnalyticsSnapshot, 'source'>;
         const snapshot: SupervisorAnalyticsSnapshot = {
@@ -118,7 +157,7 @@ export async function fetchSupervisorAnalytics(): Promise<SupervisorAnalyticsSna
   }
 
   const cached = loadCachedSupervisorAnalytics();
-  if (cached && cached.totals.screenings >= localState.screenings.length) {
+  if (cached && localState.activeSession.role === 'program_manager') {
     return { ...cached, source: 'local-offline' };
   }
   return computeLocalSupervisorAnalytics(localState);

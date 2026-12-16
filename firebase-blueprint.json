@@ -1,264 +1,163 @@
 {
   "entities": {
-    "ChwProfile": {
-      "title": "ChwProfile",
-      "description": "Minimal catchment configuration for a community health worker.",
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated app user account and WHO CHW RBAC assignment (never includes SMS/USSD-only patients).",
       "type": "object",
       "properties": {
-        "chwId": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 32,
-          "pattern": "^[A-Za-z0-9_\\-]+$"
-        },
-        "supervisorPhone": {
-          "type": "string",
-          "minLength": 5,
-          "maxLength": 24,
-          "pattern": "^\\+?[0-9]{5,20}$"
-        },
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["chw", "supervisor", "specialist", "program_manager"] },
+        "chwCode": { "type": "string", "maxLength": 32 },
+        "supervisedChws": { "type": "array", "description": "CHW codes supervised (max 25)." },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["chwId", "supervisorPhone", "ownerId", "updatedAt"]
+      "required": ["uid", "email", "displayName", "role", "supervisedChws", "active", "updatedAt"]
+    },
+    "HouseholdRecord": {
+      "title": "HouseholdRecord",
+      "description": "CHW-assigned household and pseudonymized client codes for caseload matching.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "householdCode": { "type": "string", "minLength": 2, "maxLength": 24, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "chwCode": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "clientCodes": { "type": "array", "description": "Assigned client codes (max 15)." },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "householdCode", "chwCode", "clientCodes", "ownerId", "updatedAt"]
     },
     "ScreeningRecord": {
       "title": "ScreeningRecord",
       "description": "Data-minimized PHQ-9 or GAD-7 community mental health screening.",
       "type": "object",
       "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 64,
-          "pattern": "^[A-Za-z0-9_\\-]+$"
-        },
-        "c": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 16,
-          "pattern": "^[A-Za-z0-9_\\-]+$"
-        },
-        "a": {
-          "type": "string",
-          "enum": ["15-17", "18-29", "30-49", "50+"]
-        },
-        "i": {
-          "type": "string",
-          "enum": ["PHQ9", "GAD7"]
-        },
-        "ans": {
-          "type": "array",
-          "description": "Item scores 0-3 (max 9 items)."
-        },
-        "s": {
-          "type": "number"
-        },
-        "sev": {
-          "type": "string",
-          "enum": ["MINIMAL", "MILD", "MODERATE", "MOD_SEVERE", "SEVERE"]
-        },
-        "hr": {
-          "type": "number"
-        },
-        "sh": {
-          "type": "number"
-        },
-        "chw": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 32
-        },
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "ts": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "c": { "type": "string", "minLength": 2, "maxLength": 16, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "a": { "type": "string", "enum": ["15-17", "18-29", "30-49", "50+"] },
+        "i": { "type": "string", "enum": ["PHQ9", "GAD7"] },
+        "ans": { "type": "array", "description": "Item scores 0-3 (max 9 items)." },
+        "s": { "type": "number" },
+        "sev": { "type": "string", "enum": ["MINIMAL", "MILD", "MODERATE", "MOD_SEVERE", "SEVERE"] },
+        "hr": { "type": "number" },
+        "sh": { "type": "number" },
+        "chw": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ts": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "c", "a", "i", "ans", "s", "sev", "hr", "sh", "chw", "ownerId", "ts", "createdAt"]
     },
     "FollowUpTask": {
       "title": "FollowUpTask",
-      "description": "Follow-up visit or urgent risk alert task for a CHW.",
+      "description": "Role-scoped follow-up task, USSD callback task, or escalated risk alert.",
       "type": "object",
       "properties": {
-        "id": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "clientCode": { "type": "string", "minLength": 2, "maxLength": 16, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "chwCode": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "type": { "type": "string", "enum": ["RISK_ALERT", "FOLLOW_UP", "USSD_CALLBACK", "REFERRAL_REVIEW"] },
+        "escalationStage": {
           "type": "string",
-          "minLength": 2,
-          "maxLength": 64,
-          "pattern": "^[A-Za-z0-9_\\-]+$"
+          "enum": ["NONE", "PENDING_SUPERVISOR", "ESCALATED_SPECIALIST", "RESOLVED"]
         },
-        "clientCode": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 16,
-          "pattern": "^[A-Za-z0-9_\\-]+$"
-        },
-        "type": {
-          "type": "string",
-          "enum": ["RISK_ALERT", "FOLLOW_UP"]
-        },
-        "dueDate": {
-          "type": "string",
-          "minLength": 8,
-          "maxLength": 16
-        },
-        "status": {
-          "type": "string",
-          "enum": ["PENDING", "DONE"]
-        },
-        "note": {
-          "type": "string",
-          "maxLength": 160
-        },
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "dueDate": { "type": "string", "minLength": 8, "maxLength": 16 },
+        "status": { "type": "string", "enum": ["PENDING", "DONE"] },
+        "note": { "type": "string", "maxLength": 160 },
+        "supervisorNote": { "type": "string", "maxLength": 200 },
+        "specialistGuidance": { "type": "string", "maxLength": 300 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "clientCode", "type", "dueDate", "status", "note", "ownerId", "createdAt", "updatedAt"]
+      "required": ["id", "clientCode", "chwCode", "type", "escalationStage", "dueDate", "status", "note", "ownerId", "createdAt", "updatedAt"]
     },
     "ReferralRecord": {
       "title": "ReferralRecord",
-      "description": "Clinic or specialist referral record tracked offline.",
+      "description": "Closed-loop referral record across CHW, Supervisor, and Mental Health Specialist.",
       "type": "object",
       "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 64,
-          "pattern": "^[A-Za-z0-9_\\-]+$"
-        },
-        "clientCode": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 16,
-          "pattern": "^[A-Za-z0-9_\\-]+$"
-        },
-        "facility": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 80
-        },
-        "urgency": {
-          "type": "string",
-          "enum": ["ROUTINE", "PRIORITY", "EMERGENCY"]
-        },
-        "reason": {
-          "type": "string",
-          "enum": ["SUICIDAL_RISK", "SEVERE_DISTRESS", "MODERATE_DISTRESS"]
-        },
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "clientCode": { "type": "string", "minLength": 2, "maxLength": 16, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "chwId": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "facility": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "urgency": { "type": "string", "enum": ["ROUTINE", "PRIORITY", "EMERGENCY"] },
+        "reason": { "type": "string", "enum": ["SUICIDAL_RISK", "SEVERE_DISTRESS", "MODERATE_DISTRESS"] },
         "status": {
           "type": "string",
-          "enum": ["PENDING", "ATTENDED", "MISSED", "COMPLETED"]
+          "enum": ["PENDING_SUPERVISOR", "CONFIRMED_FOR_SPECIALIST", "CLOSED_LOOP", "MISSED"]
         },
-        "chwId": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 32
-        },
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "supervisorNote": { "type": "string", "maxLength": 200 },
+        "specialistOutcome": { "type": "string", "maxLength": 200 },
+        "specialistGuidance": { "type": "string", "maxLength": 300 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "clientCode", "facility", "urgency", "reason", "status", "chwId", "ownerId", "createdAt", "updatedAt"]
+      "required": ["id", "clientCode", "chwId", "facility", "urgency", "reason", "status", "ownerId", "createdAt", "updatedAt"]
     },
-    "SmsAlertRecord": {
-      "title": "SmsAlertRecord",
-      "description": "High-risk supervisor SMS alert queued offline and dispatched when signal returns.",
+    "SupervisionReport": {
+      "title": "SupervisionReport",
+      "description": "Supervision report completed by a CHW Supervisor for a supervised CHW.",
       "type": "object",
       "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 64,
-          "pattern": "^[A-Za-z0-9_\\-]+$"
-        },
-        "to": {
-          "type": "string",
-          "minLength": 5,
-          "maxLength": 24
-        },
-        "body": {
-          "type": "string",
-          "minLength": 5,
-          "maxLength": 160
-        },
-        "status": {
-          "type": "string",
-          "enum": ["QUEUED", "SENT"]
-        },
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "chwCode": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "supervisorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "period": { "type": "string", "maxLength": 24 },
+        "screeningCompletionPct": { "type": "number" },
+        "summary": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "to", "body", "status", "ownerId", "createdAt", "updatedAt"]
+      "required": ["id", "chwCode", "supervisorUid", "period", "screeningCompletionPct", "summary", "createdAt"]
+    },
+    "ProgramSettings": {
+      "title": "ProgramSettings",
+      "description": "District program configuration managed by Program Manager.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "districtName": { "type": "string", "maxLength": 80 },
+        "supervisorSms": { "type": "string", "maxLength": 24 },
+        "phq9EscalationThreshold": { "type": "number" },
+        "gad7EscalationThreshold": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "districtName", "supervisorSms", "phq9EscalationThreshold", "gad7EscalationThreshold", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
-    "/chw/{chwUid}": {
-      "schema": { "$ref": "#/entities/ChwProfile" },
-      "description": "CHW catchment profile owned by authenticated user."
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "RBAC user profiles (CHW, Supervisor, Specialist, Program Manager). Never includes patients."
     },
-    "/chw/{chwUid}/screenings/{screeningId}": {
+    "/households/{householdId}": {
+      "schema": { "$ref": "#/entities/HouseholdRecord" },
+      "description": "CHW-assigned households and pseudonymized client codes."
+    },
+    "/screenings/{screeningId}": {
       "schema": { "$ref": "#/entities/ScreeningRecord" },
-      "description": "Minimal mental health screening records for a CHW."
+      "description": "Minimal mental health screenings scoped by chw code."
     },
-    "/chw/{chwUid}/tasks/{taskId}": {
+    "/tasks/{taskId}": {
       "schema": { "$ref": "#/entities/FollowUpTask" },
-      "description": "Follow-up visits and risk alert tasks for a CHW."
+      "description": "Role-scoped follow-up tasks, USSD callbacks, and risk escalations."
     },
-    "/chw/{chwUid}/referrals/{referralId}": {
+    "/referrals/{referralId}": {
       "schema": { "$ref": "#/entities/ReferralRecord" },
-      "description": "Clinic and specialist referrals recorded by a CHW."
+      "description": "Closed-loop referral workflow records."
     },
-    "/chw/{chwUid}/sms_alerts/{smsId}": {
-      "schema": { "$ref": "#/entities/SmsAlertRecord" },
-      "description": "Queued and sent high-risk supervisor SMS alerts."
+    "/supervision_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/SupervisionReport" },
+      "description": "CHW supervision reports."
+    },
+    "/program_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/ProgramSettings" },
+      "description": "District program settings."
     }
   }
 }

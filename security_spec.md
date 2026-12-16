@@ -1,22 +1,22 @@
-# Security Specification & Red-Team Payloads
+# Security Specification & RBAC Red-Team Payloads
 
-## Data Invariants
-1. Every document under `/chw/{chwUid}/...` is strictly owned by `request.auth.uid == chwUid` with `request.auth.token.email_verified == true`.
-2. Client documents never store full names; client identifiers are pseudonymized codes (`2..16` alphanumeric/hyphen chars).
-3. Screening answer arrays are strictly bounded (`7 <= ans.size() <= 9`, first element `int` in `0..3`).
-4. Terminal states (`tasks.status == 'DONE'`, `referrals.status == 'COMPLETED'`, `sms_alerts.status == 'SENT'`) cannot be reverted by non-admin clients.
-5. `createdAt` and `updatedAt` must match `request.time` on creation/update; `ownerId` and `createdAt` are immutable.
+## Role-Based Data Invariants (WHO CHW Model)
+1. **CHW (`chw`)**: Can create and read only records matching their own `chwCode` (`households`, `screenings`, `tasks`, `referrals`). Cannot read other CHWs' records, supervision reports, or program settings.
+2. **CHW Supervisor (`supervisor`)**: Can read `households`, `screenings`, `tasks`, `referrals` ONLY where `chwCode in supervisedChws`. Can reassign `chwCode` on tasks, escalate `escalationStage` to `ESCALATED_SPECIALIST`, confirm referrals (`PENDING_SUPERVISOR` -> `CONFIRMED_FOR_SPECIALIST`), and create `supervision_reports`. Cannot manage `/users` or `/program_settings`.
+3. **Mental Health Specialist (`specialist`)**: Cannot read routine `screenings` or `households`. Can read and update ONLY tasks with `escalationStage == 'ESCALATED_SPECIALIST'` or `type == 'REFERRAL_REVIEW'` and referrals with `status in ['CONFIRMED_FOR_SPECIALIST', 'CLOSED_LOOP', 'MISSED']`.
+4. **Program Manager (`program_manager`)**: Can read/write `/users` (role assignments, strictly blocking `'patient'` role) and `/program_settings`, and read `supervision_reports`. Does not enter patient-level screening data (`screenings` create denied).
+5. **Patient / Caregiver (SMS/USSD-only)**: Zero Firebase Auth account and zero Firestore access. Never appears in `/users`.
 
 ## Dirty Dozen Adversarial Payloads (Must Return PERMISSION_DENIED)
-1. Unauthenticated read or write to `/chw/uid1/screenings/SCR-1`
-2. Cross-tenant read/write where `request.auth.uid != chwUid`
-3. Unverified email (`email_verified: false`) writing to `/chw/uid1/screenings/SCR-1`
-4. Shadow field injection (`{ ..., "isAdmin": true }`) blocked by `keys().hasOnly(...)`
-5. ID poisoning (`screeningId` > 128 chars or containing invalid symbols)
-6. Unbounded `ans` array (`ans.size() == 50`) in `ScreeningRecord`
-7. Invalid `ans[0]` type (string `"3"` instead of int `0..3`)
-8. Overlong SMS body (`body.size() > 160`) in `SmsAlertRecord`
-9. Spoofed `ownerId` (`ownerId != request.auth.uid`)
-10. Client-forged `createdAt` timestamp (`createdAt != request.time`)
-11. Modifying immutable `createdAt` or `clientCode` during `update`
-12. Mutating a terminal `DONE` task or `COMPLETED` referral back to `PENDING`
+1. Unauthenticated read/write to any collection (`/users`, `/screenings`, `/tasks`, `/referrals`)
+2. CHW reading a screening or task where `resource.data.chw != userDoc.chwCode`
+3. CHW attempting to self-promote `/users/{uid}.role` to `'program_manager'` or `'supervisor'`
+4. Supervisor reading a screening for a CHW not listed in `userDoc.supervisedChws`
+5. Supervisor attempting to write `/users/{uid}` or `/program_settings/default`
+6. Specialist attempting to create a routine screening in `/screenings`
+7. Specialist attempting to read an unreferred/unescalated task (`escalationStage == 'NONE'`)
+8. Program Manager attempting to create a patient screening in `/screenings`
+9. Any user attempting to create a `/users/{uid}` document with `role == 'patient'`
+10. CHW attempting to jump a referral directly from `PENDING_SUPERVISOR` to `CLOSED_LOOP`
+11. Modifying immutable fields (`ownerId`, `createdAt`) on update
+12. Injecting shadow keys (`isVerified: true`) into any document write

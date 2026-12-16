@@ -1,16 +1,18 @@
 import { parseAndValidateSms } from '../sms/smsParser.ts';
+import { resolveChwForPatientMessage, type CaseloadMapping } from '../rbac/rbacMiddleware.ts';
 
 export interface UssdStore {
   screenings: Map<string, Record<string, unknown>>;
   tasks: Map<string, Record<string, unknown>>;
   referrals: Map<string, Record<string, unknown>>;
-  callbacks: Array<{ phoneNumber: string; urgent: boolean; ts: string }>;
+  callbacks: Array<{ phoneNumber: string; clientCode: string; chwCode: string; urgent: boolean; ts: string }>;
   smsOptIns: Map<string, string>;
 }
 
 export async function handleUssdRequest(
   params: { sessionId?: string; phoneNumber?: string; text?: string },
   store: UssdStore,
+  caseload: CaseloadMapping,
   dispatchSupervisorSms: (to: string, message: string) => Promise<unknown>
 ): Promise<string> {
   const phoneNumber = String(params.phoneNumber || 'UNKNOWN').slice(0, 24);
@@ -44,13 +46,42 @@ export async function handleUssdRequest(
       return 'END Invalid choice.';
     }
     const urgent = steps[1] === '2';
-    store.callbacks.push({ phoneNumber, urgent, ts: new Date().toISOString() });
+    const matched = resolveChwForPatientMessage(caseload, undefined, phoneNumber);
+    const nowIso = new Date().toISOString();
+    const dueDate = new Date(Date.now() + (urgent ? 0 : 2) * 86400000).toISOString().slice(0, 10);
+
+    store.callbacks.push({
+      phoneNumber,
+      clientCode: matched.clientCode,
+      chwCode: matched.chwCode,
+      urgent,
+      ts: nowIso,
+    });
+
+    const taskId = `USSD-CB-${Date.now().toString(36)}`;
+    store.tasks.set(taskId, {
+      id: taskId,
+      clientCode: matched.clientCode,
+      chwCode: matched.chwCode,
+      type: urgent ? 'RISK_ALERT' : 'USSD_CALLBACK',
+      escalationStage: urgent ? 'PENDING_SUPERVISOR' : 'NONE',
+      dueDate,
+      status: 'PENDING',
+      note: urgent
+        ? `URGENT USSD callback from ${matched.clientCode}`
+        : `Routine USSD callback requested (${matched.clientCode})`,
+      ts: nowIso,
+    });
+
     if (urgent) {
       const supervisor = process.env.SUPERVISOR_PHONE || '+254700000999';
-      await dispatchSupervisorSms(supervisor, `URGENT USSD CALLBACK REQUEST FROM ${phoneNumber}`.slice(0, 160));
-      return 'END Urgent alert sent. Go to the nearest clinic or call a trusted person now.';
+      await dispatchSupervisorSms(
+        supervisor,
+        `URGENT USSD CALLBACK CHW:${matched.chwCode} CLIENT:${matched.clientCode}`.slice(0, 160)
+      );
+      return `END Urgent alert sent to ${matched.chwCode} & supervisor. Visit the nearest clinic now if in danger.`;
     }
-    return 'END Request saved. A CHW will contact you within 48 hours.';
+    return `END Request saved for ${matched.chwCode}. A CHW will contact you within 48 hours.`;
   }
 
   if (rootChoice === '3') {
@@ -78,8 +109,29 @@ export async function handleUssdRequest(
       if (steps.length === 3) return 'CON Enter 9 PHQ-9 digits (0-3):';
       const res = parseAndValidateSms(`SCR#${steps[2]}#${steps[3]}`, phoneNumber);
       if (res.valid && res.record) {
-        store.screenings.set(`USSD-${Date.now()}`, res.record);
+        const matched = resolveChwForPatientMessage(caseload, String(res.record.clientCode), phoneNumber);
+        const scrId = `USSD-${Date.now()}`;
+        store.screenings.set(scrId, {
+          ...res.record,
+          id: scrId,
+          c: matched.clientCode,
+          chw: matched.chwCode,
+          i: res.record.instrument,
+          s: res.record.total,
+          hr: res.highRisk ? 1 : 0,
+        });
         if (res.highRisk && res.supervisorAlert) {
+          const taskId = `USSD-RISK-${Date.now().toString(36)}`;
+          store.tasks.set(taskId, {
+            id: taskId,
+            clientCode: matched.clientCode,
+            chwCode: matched.chwCode,
+            type: 'RISK_ALERT',
+            escalationStage: 'PENDING_SUPERVISOR',
+            dueDate: new Date().toISOString().slice(0, 10),
+            status: 'PENDING',
+            note: `USSD ${String(res.record.instrument)}=${String(res.record.total)} HIGH RISK`,
+          });
           await dispatchSupervisorSms(process.env.SUPERVISOR_PHONE || '+254700000999', res.supervisorAlert);
         }
       }
@@ -91,7 +143,18 @@ export async function handleUssdRequest(
       const map: Record<string, string> = { '1': 'OK', '2': 'WORSE', '3': 'MISSED' };
       const res = parseAndValidateSms(`FU#${steps[2]}#${map[steps[3]] || 'OK'}#14`, phoneNumber);
       if (res.valid && res.record) {
-        store.tasks.set(`USSD-FU-${Date.now()}`, res.record);
+        const matched = resolveChwForPatientMessage(caseload, String(res.record.clientCode), phoneNumber);
+        const tId = `USSD-FU-${Date.now()}`;
+        store.tasks.set(tId, {
+          id: tId,
+          clientCode: matched.clientCode,
+          chwCode: matched.chwCode,
+          type: res.highRisk ? 'RISK_ALERT' : 'FOLLOW_UP',
+          escalationStage: res.highRisk ? 'PENDING_SUPERVISOR' : 'NONE',
+          dueDate: new Date().toISOString().slice(0, 10),
+          status: 'PENDING',
+          note: `USSD FU: ${String(res.record.outcome)}`,
+        });
         if (res.highRisk && res.supervisorAlert) {
           await dispatchSupervisorSms(process.env.SUPERVISOR_PHONE || '+254700000999', res.supervisorAlert);
         }
@@ -105,7 +168,17 @@ export async function handleUssdRequest(
       const stMap: Record<string, string> = { '1': 'NEW', '2': 'ATT', '3': 'MIS', '4': 'CMP' };
       const res = parseAndValidateSms(`REF#${steps[2]}#${steps[3]}#${stMap[steps[4]] || 'NEW'}`, phoneNumber);
       if (res.valid && res.record) {
-        store.referrals.set(`USSD-REF-${Date.now()}`, res.record);
+        const matched = resolveChwForPatientMessage(caseload, String(res.record.clientCode), phoneNumber);
+        const rId = `USSD-REF-${Date.now()}`;
+        store.referrals.set(rId, {
+          id: rId,
+          clientCode: matched.clientCode,
+          chwId: matched.chwCode,
+          facility: String(res.record.facilityCode),
+          urgency: 'PRIORITY',
+          reason: 'MODERATE_DISTRESS',
+          status: 'PENDING_SUPERVISOR',
+        });
       }
       return `END ${res.reply}`;
     }

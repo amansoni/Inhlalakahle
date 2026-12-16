@@ -1,0 +1,69 @@
+{
+  "model": "WHO Community Health Worker RBAC",
+  "groups": {
+    "chw": {
+      "label": "Community Health Worker",
+      "connectivity": "offline-first",
+      "app_login": true,
+      "in_user_directory": true,
+      "visibility": "own_caseload_only",
+      "permissions": [
+        "households:manage_own",
+        "screenings:submit_own",
+        "screenings:view_own",
+        "tasks:view_own",
+        "referrals:initiate"
+      ]
+    },
+    "supervisor": {
+      "label": "CHW Supervisor",
+      "connectivity": "offline-capable",
+      "app_login": true,
+      "in_user_directory": true,
+      "visibility": "supervised_chws_only",
+      "permissions": [
+        "screenings:view_supervised",
+        "tasks:view_supervised",
+        "tasks:reassign_supervised",
+        "alerts:review_and_escalate",
+        "referrals:confirm_pending",
+        "supervision:submit_report",
+        "analytics:view_supervised"
+      ]
+    },
+    "specialist": {
+      "label": "Mental Health Specialist",
+      "connectivity": "online-required",
+      "app_login": true,
+      "in_user_directory": true,
+      "visibility": "referred_and_escalated_cases_only",
+      "permissions": [
+        "tasks:view_escalated_or_referred",
+        "referrals:clinical_close_loop"
+      ]
+    },
+    "program_manager": {
+      "label": "Program Manager / District Health Officer",
+      "connectivity": "online-required",
+      "app_login": true,
+      "in_user_directory": true,
+      "visibility": "aggregate_anonymized_and_user_admin",
+      "permissions": [
+        "analytics:view_district_anonymized",
+        "admin:manage_users",
+        "admin:export_anonymized",
+        "admin:configure_program"
+      ]
+    },
+    "patient_sms_ussd": {
+      "label": "Patient / Caregiver / Community Member",
+      "connectivity": "sms-ussd-only",
+      "app_login": false,
+      "in_user_directory": false,
+      "visibility": "own_sms_thread_or_ussd_session_only",
+      "permissions": [
+        "sms_ussd:patient_channel_only"
+      ]
+    }
+  }
+}

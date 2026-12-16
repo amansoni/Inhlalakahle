@@ -24,10 +24,13 @@ export interface UiStrings {
   installApp: string;
   tabs: {
     screen: string;
+    households: string;
     tasks: string;
     referrals: string;
     sms: string;
     supervisor: string;
+    specialist: string;
+    admin: string;
   };
   clientCode: string;
   ageBand: string;
@@ -69,10 +72,13 @@ export const UI_TEXT: Record<LangCode, UiStrings> = {
     installApp: 'Install App',
     tabs: {
       screen: '1. Screen',
-      tasks: '2. Tasks',
-      referrals: '3. Referrals',
-      sms: '4. SMS / USSD',
-      supervisor: '5. Supervisor',
+      households: 'Households',
+      tasks: 'Tasks',
+      referrals: 'Referrals',
+      sms: 'SMS / USSD',
+      supervisor: 'Supervisor',
+      specialist: 'Specialist',
+      admin: 'District Admin',
     },
     clientCode: 'Client Code (no full name)',
     ageBand: 'Age Band',
@@ -112,10 +118,13 @@ export const UI_TEXT: Record<LangCode, UiStrings> = {
     installApp: 'Sakinisha App',
     tabs: {
       screen: '1. Pima',
-      tasks: '2. Kazi',
-      referrals: '3. Rufaa',
-      sms: '4. SMS / USSD',
-      supervisor: '5. Msimamizi',
+      households: 'Kaya',
+      tasks: 'Kazi',
+      referrals: 'Rufaa',
+      sms: 'SMS / USSD',
+      supervisor: 'Msimamizi',
+      specialist: 'Mtaalamu',
+      admin: 'Meneja',
     },
     clientCode: 'Namba ya Mteja (bila jina)',
     ageBand: 'Umri',
@@ -155,10 +164,13 @@ export const UI_TEXT: Record<LangCode, UiStrings> = {
     installApp: 'Fi App Sori Ero',
     tabs: {
       screen: '1. Ayewo',
-      tasks: '2. Ise',
-      referrals: '3. Itokasi',
-      sms: '4. SMS / USSD',
-      supervisor: '5. Oga',
+      households: 'Idile',
+      tasks: 'Ise',
+      referrals: 'Itokasi',
+      sms: 'SMS / USSD',
+      supervisor: 'Oga',
+      specialist: 'Onimoran',
+      admin: 'Alakoso',
     },
     clientCode: 'Koodu Onibara (laisi oruko)',
     ageBand: 'Ojo ori',

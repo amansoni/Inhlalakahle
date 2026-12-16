@@ -1,8 +1,20 @@
+import type { AppSessionProfile } from '../config/rolesConfig.ts';
 import type { InstrumentCode, ScreeningEvaluation } from '../data/screeningInstruments.ts';
 import type { QueuedSyncItem } from '../firebase.ts';
 
 const STORE_KEY = 'ubuntumind_local_db_v1';
 const ANALYTICS_CACHE_KEY = 'ubuntumind_supervisor_cache_v1';
+
+export type EscalationStage = 'NONE' | 'PENDING_SUPERVISOR' | 'ESCALATED_SPECIALIST' | 'RESOLVED';
+export type ReferralStatus = 'PENDING_SUPERVISOR' | 'CONFIRMED_FOR_SPECIALIST' | 'CLOSED_LOOP' | 'MISSED';
+
+export interface LocalHouseholdRecord {
+  id: string;
+  householdCode: string;
+  chwCode: string;
+  clientCodes: string[];
+  updatedAt: string;
+}
 
 export interface LocalScreeningRecord {
   id: string;
@@ -22,24 +34,40 @@ export interface LocalScreeningRecord {
 export interface LocalTaskRecord {
   id: string;
   clientCode: string;
-  chwId: string;
-  type: 'RISK_ALERT' | 'FOLLOW_UP';
+  chwCode: string;
+  type: 'RISK_ALERT' | 'FOLLOW_UP' | 'USSD_CALLBACK' | 'REFERRAL_REVIEW';
+  escalationStage: EscalationStage;
   dueDate: string;
   status: 'PENDING' | 'DONE';
   note: string;
+  supervisorNote?: string;
+  specialistGuidance?: string;
   updatedAt?: string;
 }
 
 export interface LocalReferralRecord {
   id: string;
   clientCode: string;
+  chwId: string;
   facility: string;
   urgency: 'ROUTINE' | 'PRIORITY' | 'EMERGENCY';
   reason: 'SUICIDAL_RISK' | 'SEVERE_DISTRESS' | 'MODERATE_DISTRESS';
-  status: 'PENDING' | 'ATTENDED' | 'MISSED' | 'COMPLETED';
-  chwId: string;
+  status: ReferralStatus;
+  supervisorNote?: string;
+  specialistOutcome?: string;
+  specialistGuidance?: string;
   createdAt: string;
   updatedAt?: string;
+}
+
+export interface LocalSupervisionReport {
+  id: string;
+  chwCode: string;
+  supervisorUid: string;
+  period: string;
+  screeningCompletionPct: number;
+  summary: string;
+  createdAt: string;
 }
 
 export interface LocalSmsAlertRecord {
@@ -51,12 +79,62 @@ export interface LocalSmsAlertRecord {
   sentAt?: string;
 }
 
+export const STAFF_PROFILES: AppSessionProfile[] = [
+  {
+    uid: 'chw-001',
+    email: 'chw1@district.health',
+    displayName: 'CHW Amina (CHW-001)',
+    role: 'chw',
+    chwCode: 'CHW-001',
+    supervisedChws: [],
+    active: true,
+  },
+  {
+    uid: 'chw-002',
+    email: 'chw2@district.health',
+    displayName: 'CHW Musa (CHW-002)',
+    role: 'chw',
+    chwCode: 'CHW-002',
+    supervisedChws: [],
+    active: true,
+  },
+  {
+    uid: 'sup-001',
+    email: 'supervisor@district.health',
+    displayName: 'Supervisor Grace (CHW-001, CHW-002)',
+    role: 'supervisor',
+    chwCode: '',
+    supervisedChws: ['CHW-001', 'CHW-002'],
+    active: true,
+  },
+  {
+    uid: 'spec-001',
+    email: 'specialist@district.health',
+    displayName: 'Dr. Okonkwo (MH Specialist)',
+    role: 'specialist',
+    chwCode: '',
+    supervisedChws: [],
+    active: true,
+  },
+  {
+    uid: 'mgr-001',
+    email: 'amansoni.za@gmail.com',
+    displayName: 'District Health Officer',
+    role: 'program_manager',
+    chwCode: '',
+    supervisedChws: [],
+    active: true,
+  },
+];
+
 export interface LocalDbState {
-  chwId: string;
+  activeSession: AppSessionProfile;
   supervisorPhone: string;
+  households: LocalHouseholdRecord[];
   screenings: LocalScreeningRecord[];
   tasks: LocalTaskRecord[];
   referrals: LocalReferralRecord[];
+  supervisionReports: LocalSupervisionReport[];
   syncQueue: QueuedSyncItem[];
   smsQueue: LocalSmsAlertRecord[];
   lastSyncAt: string | null;
@@ -96,15 +174,33 @@ export interface SupervisorAnalyticsSnapshot {
     clientCode: string;
     note: string;
     dueDate: string;
+    escalationStage?: string;
   }>;
 }
 
 const DEFAULT_STATE: LocalDbState = {
-  chwId: 'CHW-001',
+  activeSession: STAFF_PROFILES[0],
   supervisorPhone: '+254700000999',
+  households: [
+    {
+      id: 'HH-101',
+      householdCode: 'HH-101',
+      chwCode: 'CHW-001',
+      clientCodes: ['C-102', 'C-104'],
+      updatedAt: new Date().toISOString(),
+    },
+    {
+      id: 'HH-201',
+      householdCode: 'HH-201',
+      chwCode: 'CHW-002',
+      clientCodes: ['C-201'],
+      updatedAt: new Date().toISOString(),
+    },
+  ],
   screenings: [],
   tasks: [],
   referrals: [],
+  supervisionReports: [],
   syncQueue: [],
   smsQueue: [],
   lastSyncAt: null,
@@ -114,7 +210,12 @@ export function loadLocalState(): LocalDbState {
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (!raw) return { ...DEFAULT_STATE };
-    return { ...DEFAULT_STATE, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw) as Partial<LocalDbState>;
+    return {
+      ...DEFAULT_STATE,
+      ...parsed,
+      activeSession: parsed.activeSession || DEFAULT_STATE.activeSession,
+    };
   } catch {
     return { ...DEFAULT_STATE };
   }
@@ -125,17 +226,97 @@ export function saveLocalState(state: LocalDbState): LocalDbState {
   return state;
 }
 
-export function updateChwProfileOffline(chwId: string, supervisorPhone: string): LocalDbState {
+export function switchActiveSession(profile: AppSessionProfile): LocalDbState {
   const state = loadLocalState();
-  const cleanChw = chwId.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32);
+  state.activeSession = profile;
+  return saveLocalState(state);
+}
+
+export function updateSupervisorPhoneOffline(supervisorPhone: string): LocalDbState {
+  const state = loadLocalState();
   const cleanPhone = supervisorPhone.trim().slice(0, 24);
-  if (cleanChw.length >= 2) state.chwId = cleanChw;
   if (cleanPhone.length >= 5) state.supervisorPhone = cleanPhone;
   return saveLocalState(state);
 }
 
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+// Role-based visibility filters enforced in client state
+export function getVisibleHouseholds(state: LocalDbState): LocalHouseholdRecord[] {
+  const s = state.activeSession;
+  if (s.role === 'chw') return state.households.filter((h) => h.chwCode === s.chwCode);
+  if (s.role === 'supervisor') return state.households.filter((h) => s.supervisedChws.includes(h.chwCode));
+  return [];
+}
+
+export function getVisibleScreenings(state: LocalDbState): LocalScreeningRecord[] {
+  const s = state.activeSession;
+  if (s.role === 'chw') return state.screenings.filter((r) => r.chw === s.chwCode);
+  if (s.role === 'supervisor') return state.screenings.filter((r) => s.supervisedChws.includes(r.chw));
+  return [];
+}
+
+export function getVisibleTasks(state: LocalDbState): LocalTaskRecord[] {
+  const s = state.activeSession;
+  if (s.role === 'chw') return state.tasks.filter((t) => t.chwCode === s.chwCode);
+  if (s.role === 'supervisor') return state.tasks.filter((t) => s.supervisedChws.includes(t.chwCode));
+  if (s.role === 'specialist') {
+    return state.tasks.filter(
+      (t) => t.escalationStage === 'ESCALATED_SPECIALIST' || t.type === 'REFERRAL_REVIEW'
+    );
+  }
+  return [];
+}
+
+export function getVisibleReferrals(state: LocalDbState): LocalReferralRecord[] {
+  const s = state.activeSession;
+  if (s.role === 'chw') return state.referrals.filter((r) => r.chwId === s.chwCode);
+  if (s.role === 'supervisor') return state.referrals.filter((r) => s.supervisedChws.includes(r.chwId));
+  if (s.role === 'specialist') {
+    return state.referrals.filter((r) =>
+      ['CONFIRMED_FOR_SPECIALIST', 'CLOSED_LOOP', 'MISSED'].includes(r.status)
+    );
+  }
+  return [];
+}
+
+export function recordHouseholdOffline(householdCode: string, clientCode: string): LocalDbState {
+  const state = loadLocalState();
+  if (state.activeSession.role !== 'chw') return state;
+  const hhCode = householdCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+  const clCode = clientCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16);
+  if (!hhCode || !clCode) return state;
+
+  const now = new Date().toISOString();
+  let hh = state.households.find((h) => h.householdCode === hhCode && h.chwCode === state.activeSession.chwCode);
+  if (!hh) {
+    hh = {
+      id: hhCode,
+      householdCode: hhCode,
+      chwCode: state.activeSession.chwCode,
+      clientCodes: [clCode],
+      updatedAt: now,
+    };
+    state.households.unshift(hh);
+  } else if (!hh.clientCodes.includes(clCode) && hh.clientCodes.length < 15) {
+    hh.clientCodes = [...hh.clientCodes, clCode];
+    hh.updatedAt = now;
+  }
+
+  state.syncQueue.push({
+    collection: 'households',
+    id: hh.id,
+    op: 'create',
+    payload: {
+      id: hh.id,
+      householdCode: hh.householdCode,
+      chwCode: hh.chwCode,
+      clientCodes: hh.clientCodes,
+    },
+  });
+  return saveLocalState(state);
 }
 
 export function recordScreeningOffline(input: {
@@ -147,6 +328,7 @@ export function recordScreeningOffline(input: {
   evaluation: ScreeningEvaluation;
 }): { state: LocalDbState; record: LocalScreeningRecord; smsAlert: LocalSmsAlertRecord | null } {
   const state = loadLocalState();
+  const chwCode = state.activeSession.chwCode || 'CHW-001';
   const now = new Date().toISOString();
   const screeningId = makeId('SCR');
 
@@ -161,7 +343,7 @@ export function recordScreeningOffline(input: {
     sev: input.evaluation.severity,
     hr: input.evaluation.highRisk ? 1 : 0,
     sh: input.evaluation.selfHarmFlag ? 1 : 0,
-    chw: state.chwId,
+    chw: chwCode,
     ts: now,
   };
 
@@ -174,6 +356,7 @@ export function recordScreeningOffline(input: {
       id: record.id,
       c: record.c,
       a: record.a,
+      p: record.p,
       i: record.i,
       ans: record.ans,
       s: record.s,
@@ -191,8 +374,9 @@ export function recordScreeningOffline(input: {
   const task: LocalTaskRecord = {
     id: taskId,
     clientCode: input.clientCode,
-    chwId: state.chwId,
+    chwCode,
     type: input.evaluation.highRisk ? 'RISK_ALERT' : 'FOLLOW_UP',
+    escalationStage: input.evaluation.highRisk ? 'PENDING_SUPERVISOR' : 'NONE',
     dueDate,
     status: 'PENDING',
     note: `${input.instrument}=${input.evaluation.total} (${input.evaluation.severity})`.slice(0, 160),
@@ -206,7 +390,9 @@ export function recordScreeningOffline(input: {
     payload: {
       id: task.id,
       clientCode: task.clientCode,
+      chwCode: task.chwCode,
       type: task.type,
+      escalationStage: task.escalationStage,
       dueDate: task.dueDate,
       status: task.status,
       note: task.note,
@@ -216,7 +402,7 @@ export function recordScreeningOffline(input: {
   let smsAlert: LocalSmsAlertRecord | null = null;
   if (input.evaluation.highRisk) {
     const smsId = makeId('SMS');
-    const msg = `ALERT MH ${state.chwId} CLIENT:${input.clientCode} ${input.instrument}:${input.evaluation.total} SH:${input.evaluation.selfHarmFlag ? 'YES' : 'NO'} URGENT CALLBACK`.slice(
+    const msg = `ALERT MH ${chwCode} CLIENT:${input.clientCode} ${input.instrument}:${input.evaluation.total} SH:${input.evaluation.selfHarmFlag ? 'YES' : 'NO'} URGENT CALLBACK`.slice(
       0,
       160
     );
@@ -255,7 +441,59 @@ export function updateTaskStatusOffline(taskId: string, status: 'PENDING' | 'DON
       collection: 'tasks',
       id: task.id,
       op: 'update',
-      payload: { status: task.status },
+      payload: { status: task.status, chwCode: task.chwCode },
+    });
+    saveLocalState(state);
+  }
+  return state;
+}
+
+export function reassignTaskOffline(taskId: string, targetChw: string): LocalDbState {
+  const state = loadLocalState();
+  if (state.activeSession.role !== 'supervisor') return state;
+  if (!state.activeSession.supervisedChws.includes(targetChw)) return state;
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (task && state.activeSession.supervisedChws.includes(task.chwCode)) {
+    task.chwCode = targetChw;
+    task.updatedAt = new Date().toISOString();
+    state.syncQueue.push({
+      collection: 'tasks',
+      id: task.id,
+      op: 'update',
+      payload: { chwCode: targetChw },
+    });
+    saveLocalState(state);
+  }
+  return state;
+}
+
+export function escalateOrResolveAlertOffline(
+  taskId: string,
+  action: 'ESCALATE' | 'RESOLVE',
+  supervisorNote: string
+): LocalDbState {
+  const state = loadLocalState();
+  if (state.activeSession.role !== 'supervisor') return state;
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (task && state.activeSession.supervisedChws.includes(task.chwCode)) {
+    task.supervisorNote = supervisorNote.slice(0, 200);
+    if (action === 'RESOLVE') {
+      task.escalationStage = 'RESOLVED';
+      task.status = 'DONE';
+    } else {
+      task.escalationStage = 'ESCALATED_SPECIALIST';
+    }
+    task.updatedAt = new Date().toISOString();
+    state.syncQueue.push({
+      collection: 'tasks',
+      id: task.id,
+      op: 'update',
+      payload: {
+        chwCode: task.chwCode,
+        escalationStage: task.escalationStage,
+        supervisorNote: task.supervisorNote,
+        status: task.status,
+      },
     });
     saveLocalState(state);
   }
@@ -269,15 +507,16 @@ export function recordReferralOffline(input: {
   reason: 'SUICIDAL_RISK' | 'SEVERE_DISTRESS' | 'MODERATE_DISTRESS';
 }): LocalDbState {
   const state = loadLocalState();
+  const chwCode = state.activeSession.chwCode || 'CHW-001';
   const id = makeId('REF');
   const referral: LocalReferralRecord = {
     id,
     clientCode: input.clientCode,
+    chwId: chwCode,
     facility: input.facility,
     urgency: input.urgency,
     reason: input.reason,
-    status: 'PENDING',
-    chwId: state.chwId,
+    status: 'PENDING_SUPERVISOR',
     createdAt: new Date().toISOString(),
   };
   state.referrals.unshift(referral);
@@ -288,38 +527,100 @@ export function recordReferralOffline(input: {
     payload: {
       id: referral.id,
       clientCode: referral.clientCode,
+      chwId: referral.chwId,
       facility: referral.facility,
       urgency: referral.urgency,
       reason: referral.reason,
       status: referral.status,
-      chwId: referral.chwId,
     },
   });
   saveLocalState(state);
   return state;
 }
 
-export function updateReferralStatusOffline(
-  refId: string,
-  status: 'PENDING' | 'ATTENDED' | 'MISSED' | 'COMPLETED'
-): LocalDbState {
+export function confirmReferralOffline(referralId: string, supervisorNote: string): LocalDbState {
   const state = loadLocalState();
-  const ref = state.referrals.find((r) => r.id === refId);
-  if (ref) {
-    ref.status = status;
+  if (state.activeSession.role !== 'supervisor') return state;
+  const ref = state.referrals.find((r) => r.id === referralId);
+  if (ref && state.activeSession.supervisedChws.includes(ref.chwId) && ref.status === 'PENDING_SUPERVISOR') {
+    ref.status = 'CONFIRMED_FOR_SPECIALIST';
+    ref.supervisorNote = supervisorNote.slice(0, 200);
     ref.updatedAt = new Date().toISOString();
     state.syncQueue.push({
       collection: 'referrals',
       id: ref.id,
       op: 'update',
-      payload: { status: ref.status },
+      payload: { status: ref.status, supervisorNote: ref.supervisorNote },
     });
     saveLocalState(state);
   }
   return state;
 }
 
+export function recordSupervisionReportOffline(input: {
+  chwCode: string;
+  period: string;
+  screeningCompletionPct: number;
+  summary: string;
+}): LocalDbState {
+  const state = loadLocalState();
+  if (state.activeSession.role !== 'supervisor') return state;
+  if (!state.activeSession.supervisedChws.includes(input.chwCode)) return state;
+  const id = makeId('SUPREP');
+  const rep: LocalSupervisionReport = {
+    id,
+    chwCode: input.chwCode,
+    supervisorUid: state.activeSession.uid,
+    period: input.period.slice(0, 24),
+    screeningCompletionPct: Math.max(0, Math.min(100, input.screeningCompletionPct)),
+    summary: input.summary.slice(0, 300),
+    createdAt: new Date().toISOString(),
+  };
+  state.supervisionReports.unshift(rep);
+  state.syncQueue.push({
+    collection: 'supervision_reports',
+    id,
+    op: 'create',
+    payload: {
+      id: rep.id,
+      chwCode: rep.chwCode,
+      period: rep.period,
+      screeningCompletionPct: rep.screeningCompletionPct,
+      summary: rep.summary,
+    },
+  });
+  saveLocalState(state);
+  return state;
+}
+
+export function mergeRemoteWorkspaceState(remote: {
+  households?: LocalHouseholdRecord[];
+  screenings?: LocalScreeningRecord[];
+  tasks?: LocalTaskRecord[];
+  referrals?: LocalReferralRecord[];
+  supervisionReports?: LocalSupervisionReport[];
+}): LocalDbState {
+  const state = loadLocalState();
+  const mergeById = <T extends { id: string }>(local: T[], incoming: T[] = []): T[] => {
+    const map = new Map<string, T>();
+    for (const item of local) map.set(item.id, item);
+    for (const item of incoming) map.set(item.id, item);
+    return Array.from(map.values());
+  };
+
+  if (remote.households) state.households = mergeById(state.households, remote.households);
+  if (remote.screenings) state.screenings = mergeById(state.screenings, remote.screenings);
+  if (remote.tasks) state.tasks = mergeById(state.tasks, remote.tasks);
+  if (remote.referrals) state.referrals = mergeById(state.referrals, remote.referrals);
+  if (remote.supervisionReports) {
+    state.supervisionReports = mergeById(state.supervisionReports, remote.supervisionReports);
+  }
+  return saveLocalState(state);
+}
+
 export function computeLocalSupervisorAnalytics(state: LocalDbState): SupervisorAnalyticsSnapshot {
+  const s = state.activeSession;
+  const allowedSet = s.role === 'supervisor' ? new Set(s.supervisedChws) : null;
   const byChw = new Map<string, Omit<SupervisorChwRow, 'referralConversionPct'>>();
   const ensure = (code: string) => {
     const k = code || 'CHW-001';
@@ -340,33 +641,37 @@ export function computeLocalSupervisorAnalytics(state: LocalDbState): Supervisor
     return byChw.get(k)!;
   };
 
-  for (const s of state.screenings) {
-    const row = ensure(s.chw);
+  for (const sc of state.screenings) {
+    if (allowedSet && !allowedSet.has(sc.chw)) continue;
+    const row = ensure(sc.chw);
     row.screenings += 1;
-    if (s.i === 'GAD7') row.gad7Count += 1;
+    if (sc.i === 'GAD7') row.gad7Count += 1;
     else row.phq9Count += 1;
-    if (s.hr === 1) row.highRiskCount += 1;
+    if (sc.hr === 1) row.highRiskCount += 1;
   }
 
   for (const r of state.referrals) {
+    if (allowedSet && !allowedSet.has(r.chwId)) continue;
     const row = ensure(r.chwId);
     row.referralsTotal += 1;
-    if (r.status === 'ATTENDED' || r.status === 'COMPLETED') row.referralsConverted += 1;
+    if (r.status === 'CLOSED_LOOP') row.referralsConverted += 1;
     else if (r.status === 'MISSED') row.referralsMissed += 1;
     else row.referralsPending += 1;
   }
 
   const pendingEscalations: SupervisorAnalyticsSnapshot['pendingEscalations'] = [];
   for (const t of state.tasks) {
+    if (allowedSet && !allowedSet.has(t.chwCode)) continue;
     if (t.type === 'RISK_ALERT' && t.status === 'PENDING') {
-      const row = ensure(t.chwId || state.chwId);
+      const row = ensure(t.chwCode);
       row.pendingRiskAlerts += 1;
       pendingEscalations.push({
         id: t.id,
-        chwCode: t.chwId || state.chwId,
-        clientCode: t.clientCode,
-        note: t.note,
+        chwCode: t.chwCode,
+        clientCode: s.role === 'program_manager' ? 'ANONYMIZED' : t.clientCode,
+        note: s.role === 'program_manager' ? 'High-risk alert' : t.note,
         dueDate: t.dueDate,
+        escalationStage: t.escalationStage,
       });
     }
   }

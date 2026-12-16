@@ -1,44 +1,49 @@
 # Inhlalakahle — Offline-First Community Mental Health Platform
 
-An offline-first, low-bandwidth mental health application for Community Health Workers (CHWs) and basic-phone users in Africa, modeled on Community Health Toolkit (CHT) offline-first and JSON SMS-form patterns.
+An offline-first, low-bandwidth mental health application for Community Health Workers (CHWs) and basic-phone users in Africa, modeled on Community Health Toolkit (CHT) offline-first and JSON SMS-form patterns, with 5-group WHO Community Health Worker Role-Based Access Control (RBAC).
 
 ## 1. Core Principles
-- **Offline is default**: Screenings, follow-up tasks, referrals, and risk alerts persist locally first (`localStorage` queue + Firestore `persistentLocalCache` + PWA service worker) and work indefinitely without signal.
+- **Offline is default**: Screenings, households, follow-up tasks, referrals, supervision reports, and risk alerts persist locally first (`localStorage` queue + Firestore `persistentLocalCache` + PWA service worker) and work indefinitely without signal.
 - **Low-bandwidth hard constraint**: Text-only UI with zero images, zero external fonts, and zero media downloads.
 - **Zero-download localized audio**: `src/services/audioPlayback.ts` decodes compressed 8-bit G.711 mu-law offline audio snippets (`src/data/audioSnippets.ts`) into 8 kHz PCM buffers paired with on-device `speechSynthesis` in English, Kiswahili, and Yoruba.
 - **Data minimization**: Only pseudonymized client codes, age bands, numeric scores (`0-3`), risk flags, and referral status codes are stored.
-- **Non-negotiable risk escalation**: Any PHQ-9 Item 9 > 0 or severe score (`>= 15`) immediately creates a local `RISK_ALERT` task and queues a supervisor SMS.
+- **Non-negotiable risk escalation**: Any PHQ-9 Item 9 > 0 or severe score (`>= 15`) immediately creates a `RISK_ALERT` (`PENDING_SUPERVISOR`) and queues a supervisor SMS.
 
-## 2. Offline & Batched Sync Behavior
-1. **Local Persistence (`src/services/offlineStore.ts` & `src/firebase.ts`)**:
-   - Every save writes atomically to `localStorage` (`syncQueue` and `smsQueue`) so `Pending uploads` and `Queued SMS alerts` counters remain accurate offline.
-   - Firebase Firestore is configured with `persistentLocalCache` and `persistentMultipleTabManager`.
-2. **Batched, Compressed Sync (`src/services/syncEngine.ts`)**:
-   - Never syncs per keystroke. When connectivity returns or the CHW taps `[Sync Now]`, queued items are batched (max 25/batch), compressed using `CompressionStream('gzip')`, and sent to `POST /api/sync/batch` (and batched into Firestore when signed in).
-3. **Supervisor Analytics (`src/components/SupervisorDashboard.tsx` & `GET /api/supervisor/analytics`)**:
-   - Aggregates synced screenings, referral conversion rates, and pending risk escalations across multiple CHW codes, caching snapshots locally for offline viewing.
+## 2. User Groups, RBAC Configuration & Role Assignment
+RBAC definitions live in `src/config/rolesConfig.ts` and `server/rbac/rolesConfig.json`, enforced in both `firestore.rules` and `server.ts` (`server/rbac/rbacMiddleware.ts`):
 
-## 3. SMS Gateway Setup (African MNOs)
-Compatible with **Africa's Talking**, **Hubtel**, **Infobip**, or direct MNO **SMPP / HTTP** gateways (Safaricom, MTN, Airtel, Vodacom).
-1. Configure `SUPERVISOR_PHONE`, `AT_USERNAME`, `AT_API_KEY`, and `SMPP_USER`/`SMPP_PASS` (see `.env.example` and `server/sms/gatewayConfig.sample.json`).
-2. Point your SMS provider's inbound webhook to `POST https://<APP_URL>/api/sms/inbound`.
-3. CHT-compatible delimited forms (`server/sms/smsFormsConfig.json`):
-   - **Screening**: `SCR#<clientCode>#<9_digits_0_to_3>` or `SCR#<clientCode>#G#<7_digits_0_to_3>`
-   - **Follow-up**: `FU#<clientCode>#<OK|WORSE|MISSED>#<nextDays>`
-   - **Referral**: `REF#<clientCode>#<facilityCode>#<NEW|ATT|MIS|CMP>`
-4. **Offline Android GSM Fallback (`android/MainActivity.kt`)**: Queued high-risk alerts invoke `SmsManager.sendTextMessage()` directly over 2G GSM without mobile data. Mobile browsers fall back to `sms:` URIs.
+| Role ID | Group | Connectivity | Visibility Scope |
+|---|---|---|---|
+| `chw` | Community Health Worker | Offline-first | Own assigned households, patients, screenings, tasks, and referrals only |
+| `supervisor` | CHW Supervisor | Offline-capable | Supervised CHWs' data only; reviews alerts, reassigns tasks, confirms referrals, writes supervision reports |
+| `specialist` | Mental Health Specialist | Online-required | Confirmed referrals and supervisor-escalated alerts + clinical notes only; no routine screenings |
+| `program_manager` | Program Manager / DHO | Online-required | Anonymized district aggregates, staff RBAC assignments, CSV export, program settings; no patient-level entry |
+| `patient_sms_ussd` | Patient / Caregiver / Community | SMS/USSD-only | No app login, never in user directory; stateless SMS or USSD session matched automatically to assigned CHW |
 
-## 4. USSD Gateway Integration Notes
-- Example shortcode: `*384*200#` (`server/ussd/ussdStateMachine.json` & `server/ussd/ussdHandler.ts`).
-- Point your USSD gateway to `POST https://<APP_URL>/api/ussd` with `sessionId`, `phoneNumber`, and `text`.
-- Returns `CON <menu>` or `END <message>` under 160 characters per screen for:
-  1. Self-care tips
-  2. CHW callback request (routine 48h or urgent crisis)
-  3. Weekly SMS reminder opt-in/opt-out (`en`, `sw`, `yo`)
-  4. CHW basic-phone parity menu (PHQ-9 screening, follow-up, referral)
+### How to Assign a User to Each Group
+1. **Via UI (Program Manager)**: Sign in or switch to the **Program Manager / District Health Officer** role, open **District Admin**, and submit the **Assign Staff User Role** form with the staff member's Google email, role (`chw`, `supervisor`, `specialist`, or `program_manager`), and scope (`chwCode` for CHWs, comma-separated `supervisedChws` for Supervisors).
+2. **Via API / Firestore**:
+   - `POST /api/admin/users` (authenticated as `program_manager`), or create `/users/{uid}` in Firestore matching `firebase-blueprint.json` (`UserAccount`).
+   - **Patient / Caregiver exclusion**: Attempting to create a user with role `patient` is rejected by both `firestore.rules` and `/api/admin/users`. Patients interact strictly via SMS (`SCR#...`, `FU#...`, `REF#...`) and USSD (`*384*200#`).
 
-## 5. Running & Verifying
+### Offline vs. Online Sync Behavior by Role
+- **CHW (`chw`)**: 100% offline-first. Creates households, screenings, follow-up tasks, referrals, and queued SMS alerts locally. When connectivity returns (or `[Sync Now]` is tapped), batched gzip payloads (`<= 25` records) upload to `/api/sync/batch` and Firestore, and any USSD callback tasks or specialist referral outcomes assigned to the CHW's `chwCode` are pulled locally.
+- **CHW Supervisor (`supervisor`)**: Offline-capable on tablet or phone. Caches supervised CHWs' caseloads locally, completes supervision reports, reassigns tasks among supervised CHWs, confirms referrals, and escalates high-risk alerts offline; changes batch-sync to the gateway/Firestore when online.
+- **Mental Health Specialist (`specialist`)**: Online role. Requires connectivity to pull confirmed referrals and escalated risk alerts, record clinical guidance back to supervisors, and close referral loops (`CLOSED_LOOP` / `MISSED`).
+- **Program Manager (`program_manager`)**: Online admin role. Syncs anonymized aggregate dashboards, user assignments, program settings, and anonymized CSV exports.
+- **Patient / Caregiver (`patient_sms_ussd`)**: Zero app sync. Inbound SMS screenings and USSD callback requests (`*384*200#`) are matched server-side (`resolveChwForPatientMessage`) to the assigned CHW's caseload and appear in that CHW's task list on their next sync.
+
+## 3. Closed-Loop Role Workflows
+1. **Screening -> Escalation**: CHW submits high-risk screening -> `RISK_ALERT` (`PENDING_SUPERVISOR`) + supervisor SMS queued -> Supervisor reviews and escalates (`ESCALATED_SPECIALIST`) -> Specialist sends clinical guidance back -> Alert resolved.
+2. **Closed-Loop Referral**: CHW initiates referral (`PENDING_SUPERVISOR`) -> Supervisor confirms (`CONFIRMED_FOR_SPECIALIST`) -> Specialist records outcome/guidance (`CLOSED_LOOP`) -> CHW and Supervisor view closed-loop status.
+
+## 4. SMS & USSD Gateways
+- **SMS forms (`server/sms/smsFormsConfig.json`)**: `SCR#<clientCode>#<9_digits>`, `SCR#<clientCode>#G#<7_digits>`, `FU#<clientCode>#<OK|WORSE|MISSED>#<days>`, `REF#<clientCode>#<facilityCode>#<NEW|ATT|MIS|CMP>`.
+- **USSD (`*384*200#`, `server/ussd/ussdStateMachine.json`)**: Self-care tips, routine/urgent CHW callback requests (routed directly to assigned CHW's task list), SMS reminder opt-in/out, and CHW basic-phone menu.
+- **Offline Android GSM Fallback (`android/MainActivity.kt`)**: Queued high-risk alerts invoke `SmsManager.sendTextMessage()` directly over 2G GSM without mobile data.
+
+## 5. Running Locally
 ```bash
 npm run dev
 ```
-- **Security rules**: Please review and customize `firestore.rules` for your catchment governance requirements before broad deployment.
+- **Security rules**: Review and customize `firestore.rules` for your district governance policy before broad production rollout.
